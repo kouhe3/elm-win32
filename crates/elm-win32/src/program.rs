@@ -221,11 +221,14 @@ fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
 
     // Create the UI font for the DPI this window opened on. A hardcoded
     // pixel height renders text at 2/3 of native dialog text on a 150%
-    // display, because layout is physical pixels while GDI fonts are not
-    // scaled by the system for a DPI-aware process.
-    let font = ui_font(unsafe { GetDpiForWindow(hwnd) });
+    // display, because GDI fonts are not scaled by the system for a
+    // DPI-aware process.
+    let dpi = unsafe { GetDpiForWindow(hwnd) };
+    let font = ui_font(dpi);
 
-    // Create Runtime with default DPI factor (WM_DPICHANGED will update it)
+    // Seed the runtime with this window's real DPI factor: view sizes are
+    // written in 96-dpi units, so the same factor must scale fonts and
+    // bounds. WM_DPICHANGED updates it later.
     let close_msg = program.close_msg();
     // The config size is the outer window size; layout must start from the
     // client area or anything that grows to fill overflows under the frame.
@@ -240,7 +243,7 @@ fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
     let mut runtime = Box::new(Runtime::<P::Msg>::new(
         hwnd,
         client,
-        1.0,
+        dpi as f32 / 96.0,
         font,
         prev_fg,
         close_msg,
