@@ -227,9 +227,19 @@ fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
 
     // Create Runtime with default DPI factor (WM_DPICHANGED will update it)
     let close_msg = program.close_msg();
+    // The config size is the outer window size; layout must start from the
+    // client area or anything that grows to fill overflows under the frame.
+    let client = unsafe {
+        let mut rect = RECT::default();
+        let _ = GetClientRect(hwnd, &mut rect);
+        (
+            (rect.right - rect.left) as f32,
+            (rect.bottom - rect.top) as f32,
+        )
+    };
     let mut runtime = Box::new(Runtime::<P::Msg>::new(
         hwnd,
-        (config.width, config.height),
+        client,
         1.0,
         font,
         prev_fg,
