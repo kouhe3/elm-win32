@@ -4,11 +4,11 @@ use crate::wndproc::wndproc;
 use std::mem;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::{
-    CLEARTYPE_QUALITY, CreateFontIndirectW, DeleteObject, HGDIOBJ, LOGFONTW,
+    CLEARTYPE_QUALITY, CreateFontIndirectW, DeleteObject, HFONT, HGDIOBJ, LOGFONTW,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
@@ -117,6 +117,28 @@ impl WindowConfig {
     }
 }
 
+/// Base font height in pixels, expressed at 96 dpi.
+const BASE_FONT_PX: i32 = 14;
+
+/// Create the UI font sized for `dpi`. The caller owns the returned HFONT.
+pub(crate) fn ui_font(dpi: u32) -> Option<HFONT> {
+    unsafe {
+        let face = w!("Segoe UI");
+        let face_slice = face.as_wide();
+        let len = face_slice.len().min(31);
+        // lfHeight is in device pixels; round the 96-dpi baseline up to this DPI.
+        let height = ((BASE_FONT_PX as i64 * dpi as i64 + 48) / 96) as i32;
+        let mut lf = LOGFONTW {
+            lfHeight: -height,
+            lfWeight: 400,
+            lfQuality: CLEARTYPE_QUALITY,
+            ..Default::default()
+        };
+        lf.lfFaceName[..len].copy_from_slice(&face_slice[..len]);
+        Some(CreateFontIndirectW(&lf))
+    }
+}
+
 pub trait Program: Sized {
     type Model;
     type Msg: Clone + 'static;
@@ -197,20 +219,11 @@ fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
         }
     };
 
-    // Create default font
-    let font = unsafe {
-        let face = w!("Segoe UI");
-        let face_slice = face.as_wide();
-        let len = face_slice.len().min(31);
-        let mut lf = LOGFONTW {
-            lfHeight: -14,
-            lfWeight: 400,
-            lfQuality: CLEARTYPE_QUALITY,
-            ..Default::default()
-        };
-        lf.lfFaceName[..len].copy_from_slice(&face_slice[..len]);
-        Some(CreateFontIndirectW(&lf))
-    };
+    // Create the UI font for the DPI this window opened on. A hardcoded
+    // pixel height renders text at 2/3 of native dialog text on a 150%
+    // display, because layout is physical pixels while GDI fonts are not
+    // scaled by the system for a DPI-aware process.
+    let font = ui_font(unsafe { GetDpiForWindow(hwnd) });
 
     // Create Runtime with default DPI factor (WM_DPICHANGED will update it)
     let close_msg = program.close_msg();

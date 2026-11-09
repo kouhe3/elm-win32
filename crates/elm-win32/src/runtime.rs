@@ -5,6 +5,7 @@ use crate::widget::{ToggleHandler, Widget};
 use crate::widgets;
 use std::collections::HashMap;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
+use windows::core::BOOL;
 use windows::Win32::Graphics::Gdi::{
     CreateSolidBrush, DeleteObject, HBRUSH, HFONT, HGDIOBJ, SetBkColor, SetTextColor,
 };
@@ -499,8 +500,29 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
 
     pub fn handle_dpi_changed(&mut self, new_dpi: u32) {
         self.dpi_factor = new_dpi as f32 / 96.0;
+        self.replace_font(crate::program::ui_font(new_dpi));
         self.reapply_prev_layout();
         self.needs_render = true;
+    }
+
+    /// Swap the UI font and push it to every child control already created.
+    /// The old handle is only released after the children stop using it.
+    fn replace_font(&mut self, new_font: Option<HFONT>) {
+        let old = std::mem::replace(&mut self.font, new_font);
+        if let Some(font) = self.font {
+            unsafe {
+                let _ = EnumChildWindows(
+                    Some(self.root_hwnd),
+                    Some(apply_font_to_child),
+                    LPARAM(font.0 as isize),
+                );
+            }
+        }
+        if let Some(old) = old {
+            unsafe {
+                let _ = DeleteObject(HGDIOBJ(old.0));
+            }
+        }
     }
 
     pub fn handle_notify(&mut self, child_hwnd: HWND, code: u32, lparam: LPARAM) {
@@ -540,6 +562,14 @@ impl<Msg: Clone> Drop for Runtime<Msg> {
 }
 
 // ---- FFI-safe handle for WndProc ----
+unsafe extern "system" fn apply_font_to_child(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    unsafe {
+        let font = lparam.0 as usize;
+        let _ = SendMessageW(hwnd, WM_SETFONT, Some(WPARAM(font)), Some(LPARAM(1)));
+    }
+    BOOL(1)
+}
+
 
 #[repr(C)]
 pub(crate) struct RuntimeHandle {
