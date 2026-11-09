@@ -47,17 +47,23 @@ pub(crate) unsafe extern "system" fn wndproc(
             unsafe { (handle.on_dpi_changed)(handle.data, new_dpi) };
             LRESULT(0)
         }
+        WM_TIMER => {
+            unsafe { (handle.on_timer)(handle.data, wparam.0) };
+            LRESULT(0)
+        }
         WM_DESTROY => {
             unsafe {
                 (handle.on_destroy)(handle.data);
-                PostQuitMessage(0);
             }
             LRESULT(0)
         }
         WM_CLOSE => {
-            unsafe {
-                let _ = DestroyWindow(hwnd);
-            };
+            let handled = unsafe { (handle.on_close)(handle.data) };
+            if !handled {
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                };
+            }
             LRESULT(0)
         }
         WM_ERASEBKGND => {

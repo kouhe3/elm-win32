@@ -1,6 +1,28 @@
 use crate::style::{Align, Edges, LayoutStyle, Length, Style};
+use std::rc::Rc;
 
 pub use crate::style::Rect;
+
+/// A toggle callback. It is boxed so each checkbox/radio can capture its own
+/// index while `Widget` stays cloneable.
+#[derive(Clone)]
+pub struct ToggleHandler<Msg>(Rc<dyn Fn(i32) -> Msg>);
+
+impl<Msg> ToggleHandler<Msg> {
+    pub fn new(f: impl Fn(i32) -> Msg + 'static) -> Self {
+        Self(Rc::new(f))
+    }
+
+    pub fn call(&self, state: i32) -> Msg {
+        (self.0)(state)
+    }
+}
+
+impl<Msg> std::fmt::Debug for ToggleHandler<Msg> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ToggleHandler")
+    }
+}
 
 #[derive(Debug, Clone, Default)]
 pub enum Widget<Msg> {
@@ -73,7 +95,7 @@ pub enum Widget<Msg> {
         text: String,
         check_state: i32,
         checkbox_style: u32,
-        on_toggle: Option<fn(i32) -> Msg>,
+        on_toggle: Option<ToggleHandler<Msg>>,
         bounds: Rect,
         layout: LayoutStyle,
     },
@@ -81,7 +103,7 @@ pub enum Widget<Msg> {
         text: String,
         checked: bool,
         group: bool,
-        on_toggle: Option<fn(i32) -> Msg>,
+        on_toggle: Option<ToggleHandler<Msg>>,
         bounds: Rect,
         layout: LayoutStyle,
     },
@@ -645,7 +667,7 @@ pub struct CheckBox<Msg> {
     text: String,
     check_state: i32,
     checkbox_style: crate::style::CheckBoxStyle,
-    on_toggle: Option<fn(i32) -> Msg>,
+    on_toggle: Option<ToggleHandler<Msg>>,
     style: Style,
     _phantom: std::marker::PhantomData<fn(Msg)>,
 }
@@ -677,8 +699,8 @@ impl<Msg> CheckBox<Msg> {
         self
     }
 
-    pub fn on_toggle(mut self, f: fn(i32) -> Msg) -> Self {
-        self.on_toggle = Some(f);
+    pub fn on_toggle(mut self, f: impl Fn(i32) -> Msg + 'static) -> Self {
+        self.on_toggle = Some(ToggleHandler::new(f));
         self
     }
 
@@ -715,7 +737,7 @@ pub struct RadioButton<Msg> {
     text: String,
     checked: bool,
     group: bool,
-    on_toggle: Option<fn(i32) -> Msg>,
+    on_toggle: Option<ToggleHandler<Msg>>,
     style: Style,
     _phantom: std::marker::PhantomData<fn(Msg)>,
 }
@@ -737,8 +759,8 @@ impl<Msg> RadioButton<Msg> {
         self
     }
 
-    pub fn on_toggle(mut self, f: fn(i32) -> Msg) -> Self {
-        self.on_toggle = Some(f);
+    pub fn on_toggle(mut self, f: impl Fn(i32) -> Msg + 'static) -> Self {
+        self.on_toggle = Some(ToggleHandler::new(f));
         self
     }
 

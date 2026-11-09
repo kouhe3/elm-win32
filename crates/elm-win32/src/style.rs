@@ -104,6 +104,7 @@ pub enum EditStyle {
     #[default]
     SingleLine,
     MultiLine,
+    MultiLineReadOnly,
     ReadOnly,
     Password,
     Number,
@@ -114,6 +115,7 @@ impl EditStyle {
         match self {
             EditStyle::SingleLine => 0,
             EditStyle::MultiLine => 0x0004, // ES_MULTILINE
+            EditStyle::MultiLineReadOnly => 0x0004 | 0x0800, // ES_MULTILINE | ES_READONLY
             EditStyle::ReadOnly => 0x0800,  // ES_READONLY
             EditStyle::Password => 0x0020,  // ES_PASSWORD
             EditStyle::Number => 0x2000,    // ES_NUMBER

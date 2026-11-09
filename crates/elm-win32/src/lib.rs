@@ -14,5 +14,6 @@ pub use style::{
 };
 pub use widget::{
     Button, CheckBox, Column, ComboBox, ComboBoxEx, DateTime, GroupBox, Header, KeyExt, Label,
-    ListBox, RadioButton, Rect, Row, TabControl, TextEdit, Toolbar, Trackbar, Widget,
+    ListBox, RadioButton, Rect, Row, TabControl, TextEdit, ToggleHandler, Toolbar, Trackbar,
+    Widget,
 };

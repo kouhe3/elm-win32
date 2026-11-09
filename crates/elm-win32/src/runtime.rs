@@ -1,7 +1,7 @@
 use crate::layout::LayoutEngine;
 use crate::reconciler::NodeTree;
 use crate::style::{CheckBoxStyle, Rect};
-use crate::widget::Widget;
+use crate::widget::{ToggleHandler, Widget};
 use crate::widgets;
 use std::collections::HashMap;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
@@ -32,7 +32,7 @@ enum WidgetAction<Msg> {
     ToolbarButtonClick(fn(usize) -> Msg),
     TrackbarMove(fn(i32) -> Msg),
     Toggle {
-        f: fn(i32) -> Msg,
+        f: ToggleHandler<Msg>,
         auto: bool,
         three_state: bool,
     },
@@ -65,6 +65,10 @@ pub(crate) struct Runtime<Msg: Clone> {
     hwnd_to_action: HashMap<HwndKey, WidgetAction<Msg>>,
     hwnd_to_colors: HashMap<HwndKey, EditColors>,
     pub(crate) font: Option<HFONT>,
+    pub(crate) prev_fg: HWND,
+    pub(crate) close_msg: Option<Msg>,
+    pub(crate) timer_msgs: HashMap<usize, Msg>,
+    pub(crate) exit_code: i32,
     layout_engine: LayoutEngine,
 }
 
@@ -74,6 +78,8 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
         available_size: (f32, f32),
         dpi_factor: f32,
         font: Option<HFONT>,
+        prev_fg: HWND,
+        close_msg: Option<Msg>,
     ) -> Self {
         Self {
             node_tree: NodeTree::new(),
@@ -86,7 +92,30 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
             hwnd_to_action: HashMap::new(),
             hwnd_to_colors: HashMap::new(),
             font,
+            prev_fg,
+            close_msg,
+            timer_msgs: HashMap::new(),
+            exit_code: 0,
             layout_engine: LayoutEngine::new(),
+        }
+    }
+
+    pub fn handle_timer(&mut self, id: usize) {
+        if let Some(msg) = self.timer_msgs.remove(&id) {
+            unsafe {
+                let _ = KillTimer(Some(self.root_hwnd), id);
+            }
+            self.pending_msgs.push(msg);
+        }
+    }
+
+    pub fn request_close(&mut self) -> bool {
+        match self.close_msg.clone() {
+            Some(msg) => {
+                self.pending_msgs.push(msg);
+                true
+            }
+            None => false,
         }
     }
 
@@ -331,7 +360,7 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
                 self.hwnd_to_action.insert(
                     key,
                     WidgetAction::Toggle {
-                        f: *f,
+                        f: f.clone(),
                         auto,
                         three_state,
                     },
@@ -345,7 +374,7 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
                 self.hwnd_to_action.insert(
                     key,
                     WidgetAction::Toggle {
-                        f: *f,
+                        f: f.clone(),
                         auto: true,
                         three_state: false,
                     },
@@ -446,7 +475,7 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
                     } else {
                         1 - state
                     };
-                    self.pending_msgs.push(f(new_state));
+                    self.pending_msgs.push(f.call(new_state));
                 }
             }
         }
@@ -521,6 +550,8 @@ pub(crate) struct RuntimeHandle {
         unsafe fn(data: *mut std::ffi::c_void, child: HWND, wparam: WPARAM) -> LRESULT,
     pub on_size: unsafe fn(data: *mut std::ffi::c_void, w: i32, h: i32),
     pub on_dpi_changed: unsafe fn(data: *mut std::ffi::c_void, dpi: u32),
+    pub on_timer: unsafe fn(data: *mut std::ffi::c_void, id: usize),
+    pub on_close: unsafe fn(data: *mut std::ffi::c_void) -> bool,
     pub on_destroy: unsafe fn(data: *mut std::ffi::c_void),
     pub data: *mut std::ffi::c_void,
 }
@@ -534,6 +565,8 @@ impl RuntimeHandle {
             on_ctlcolor_edit: Self::on_ctlcolor_edit_thunk::<Msg>,
             on_size: Self::on_size_thunk::<Msg>,
             on_dpi_changed: Self::on_dpi_changed_thunk::<Msg>,
+            on_timer: Self::on_timer_thunk::<Msg>,
+            on_close: Self::on_close_thunk::<Msg>,
             on_destroy: Self::on_destroy_thunk::<Msg>,
             data: runtime_ptr as *mut std::ffi::c_void,
         })
@@ -595,5 +628,22 @@ impl RuntimeHandle {
         }
     }
 
-    unsafe fn on_destroy_thunk<Msg: Clone + 'static>(_data: *mut std::ffi::c_void) {}
+    unsafe fn on_timer_thunk<Msg: Clone + 'static>(data: *mut std::ffi::c_void, id: usize) {
+        unsafe {
+            let rt = &mut *(data as *mut Runtime<Msg>);
+            rt.handle_timer(id);
+        }
+    }
+
+    unsafe fn on_close_thunk<Msg: Clone + 'static>(data: *mut std::ffi::c_void) -> bool {
+        unsafe {
+            let rt = &mut *(data as *mut Runtime<Msg>);
+            rt.request_close()
+        }
+    }
+
+    unsafe fn on_destroy_thunk<Msg: Clone + 'static>(data: *mut std::ffi::c_void) {
+        let rt = unsafe { &mut *(data as *mut Runtime<Msg>) };
+        unsafe { PostQuitMessage(rt.exit_code) };
+    }
 }

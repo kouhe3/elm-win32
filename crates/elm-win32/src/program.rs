@@ -13,19 +13,84 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
-pub struct Cmd<Msg>(pub(crate) Vec<Msg>);
+/// A side effect requested by `update`.
+///
+/// Effects are executed by the runtime after `update` returns, in the order
+/// they appear in the command. They exist so a pure `update` can still ask
+/// for window-level actions (topmost, focus, timers, quit).
+pub enum Effect<Msg> {
+    SetTopmost(bool),
+    RestoreFocus,
+    Quit(i32),
+    SetTimer { id: usize, ms: u32, msg: Msg },
+    KillTimer(usize),
+}
+
+pub struct Cmd<Msg> {
+    pub(crate) msgs: Vec<Msg>,
+    pub(crate) effects: Vec<Effect<Msg>>,
+}
 
 impl<Msg> Cmd<Msg> {
     pub fn none() -> Self {
-        Cmd(Vec::new())
+        Cmd {
+            msgs: Vec::new(),
+            effects: Vec::new(),
+        }
     }
 
+    /// Batch plain messages, preserving the original `Cmd::batch` API.
     pub fn batch(msgs: Vec<Msg>) -> Self {
-        Cmd(msgs)
+        Cmd {
+            msgs,
+            effects: Vec::new(),
+        }
+    }
+
+    pub fn effect(effect: Effect<Msg>) -> Self {
+        Cmd {
+            msgs: Vec::new(),
+            effects: vec![effect],
+        }
+    }
+
+    /// Combine commands, preserving message and effect order.
+    pub fn all(cmds: Vec<Self>) -> Self {
+        let mut msgs = Vec::new();
+        let mut effects = Vec::new();
+        for cmd in cmds {
+            msgs.extend(cmd.msgs);
+            effects.extend(cmd.effects);
+        }
+        Cmd { msgs, effects }
+    }
+
+    pub fn set_topmost(topmost: bool) -> Self {
+        Self::effect(Effect::SetTopmost(topmost))
+    }
+
+    pub fn restore_focus() -> Self {
+        Self::effect(Effect::RestoreFocus)
+    }
+
+    pub fn quit(code: i32) -> Self {
+        Self::effect(Effect::Quit(code))
+    }
+
+    pub fn set_timer(id: usize, ms: u32, msg: Msg) -> Self {
+        Self::effect(Effect::SetTimer { id, ms, msg })
+    }
+
+    pub fn kill_timer(id: usize) -> Self {
+        Self::effect(Effect::KillTimer(id))
+    }
+
+    pub fn into_parts(self) -> (Vec<Msg>, Vec<Effect<Msg>>) {
+        (self.msgs, self.effects)
     }
 
     pub fn into_vec(self) -> Vec<Msg> {
-        self.0
+        self.msgs
     }
 }
 
@@ -33,6 +98,7 @@ pub struct WindowConfig {
     pub title: String,
     pub width: f32,
     pub height: f32,
+    pub topmost: bool,
 }
 
 impl WindowConfig {
@@ -41,7 +107,13 @@ impl WindowConfig {
             title: title.to_string(),
             width,
             height,
+            topmost: false,
         }
+    }
+
+    pub fn topmost(mut self, topmost: bool) -> Self {
+        self.topmost = topmost;
+        self
     }
 }
 
@@ -53,16 +125,23 @@ pub trait Program: Sized {
     fn update(&self, msg: Self::Msg, model: &mut Self::Model) -> Cmd<Self::Msg>;
     fn view(&self, model: &Self::Model) -> Widget<Self::Msg>;
 
-    fn run(self, config: WindowConfig) {
-        launch(self, config);
+    /// Message posted when the user closes the window. Returning `None`
+    /// keeps the old behavior: close destroys the window immediately.
+    fn close_msg(&self) -> Option<Self::Msg> {
+        None
+    }
+
+    fn run(self, config: WindowConfig) -> i32 {
+        launch(self, config)
     }
 }
 
-fn launch<P: Program>(program: P, config: WindowConfig) {
+fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
 
+    let prev_fg = unsafe { GetForegroundWindow() };
     let hinstance =
         unsafe { HINSTANCE(GetModuleHandleW(None).expect("GetModuleHandleW failed").0) };
 
@@ -81,9 +160,13 @@ fn launch<P: Program>(program: P, config: WindowConfig) {
     }
 
     let title_h = HSTRING::from(config.title.as_str());
+    let mut ex_style = WINDOW_EX_STYLE::default();
+    if config.topmost {
+        ex_style |= WS_EX_TOPMOST;
+    }
     let hwnd = unsafe {
         CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
+            ex_style,
             class_name,
             &title_h,
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
@@ -101,6 +184,17 @@ fn launch<P: Program>(program: P, config: WindowConfig) {
 
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOW);
+        if config.topmost {
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
     };
 
     // Create default font
@@ -119,11 +213,14 @@ fn launch<P: Program>(program: P, config: WindowConfig) {
     };
 
     // Create Runtime with default DPI factor (WM_DPICHANGED will update it)
+    let close_msg = program.close_msg();
     let mut runtime = Box::new(Runtime::<P::Msg>::new(
         hwnd,
         (config.width, config.height),
         1.0,
         font,
+        prev_fg,
+        close_msg,
     ));
     let runtime_ptr: *mut Runtime<P::Msg> = &mut *runtime;
     let handle = RuntimeHandle::new::<P::Msg>(runtime_ptr);
@@ -134,7 +231,14 @@ fn launch<P: Program>(program: P, config: WindowConfig) {
     }
 
     // Init model
-    let (mut model, _cmd) = program.init();
+    let (mut model, init_cmd) = program.init();
+    let (init_msgs, init_effects) = init_cmd.into_parts();
+    for effect in init_effects {
+        let _ = apply_effect(effect, hwnd, &mut runtime);
+    }
+    for msg in init_msgs {
+        runtime.pending_msgs.push(msg);
+    }
 
     // Initial render
     let tree = program.view(&model);
@@ -142,9 +246,11 @@ fn launch<P: Program>(program: P, config: WindowConfig) {
 
     // Message loop
     let mut msg = MSG::default();
+    let exit_code;
     loop {
         let ret = unsafe { GetMessageW(&mut msg, None, 0, 0) };
         if ret.0 == 0 {
+            exit_code = msg.wParam.0 as i32;
             break;
         }
 
@@ -156,11 +262,26 @@ fn launch<P: Program>(program: P, config: WindowConfig) {
         // Process pending messages
         let pending: Vec<P::Msg> = mem::take(&mut runtime.pending_msgs);
         let had_pending = !pending.is_empty();
+        let mut forced_quit = false;
         for m in pending {
             let cmd = program.update(m, &mut model);
-            for batch_msg in cmd.into_vec() {
+            let (msgs, effects) = cmd.into_parts();
+            for effect in effects {
+                if apply_effect(effect, hwnd, &mut runtime) {
+                    forced_quit = true;
+                    break;
+                }
+            }
+            if forced_quit {
+                break;
+            }
+            for batch_msg in msgs {
                 runtime.pending_msgs.push(batch_msg);
             }
+        }
+        if forced_quit {
+            exit_code = runtime.exit_code;
+            break;
         }
 
         // Only re-render if model may have changed or system event (resize/dpi),
@@ -179,6 +300,72 @@ fn launch<P: Program>(program: P, config: WindowConfig) {
         }
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         let _ = Box::from_raw(handle_ptr);
+    }
+
+    exit_code
+}
+
+fn apply_effect<Msg: Clone>(effect: Effect<Msg>, hwnd: HWND, runtime: &mut Runtime<Msg>) -> bool {
+    match effect {
+        Effect::SetTopmost(topmost) => {
+            unsafe {
+                // Flip the style bit for observers, then let SetWindowPos own the
+                // z-order transition. On some Windows builds the bit reads back
+                // stale, but HWND_NOTOPMOST still demotes the window.
+                let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                let topmost_bit = WS_EX_TOPMOST.0 as isize;
+                let new_ex = if topmost {
+                    ex | topmost_bit
+                } else {
+                    ex & !topmost_bit
+                };
+                let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex);
+                let after = if topmost {
+                    Some(HWND_TOPMOST)
+                } else {
+                    Some(HWND_NOTOPMOST)
+                };
+                let _ = SetWindowPos(
+                    hwnd,
+                    after,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+            }
+            false
+        }
+        Effect::RestoreFocus => {
+            unsafe {
+                if !runtime.prev_fg.0.is_null() {
+                    let _ = SetForegroundWindow(runtime.prev_fg);
+                }
+            }
+            false
+        }
+        Effect::Quit(code) => {
+            runtime.exit_code = code;
+            unsafe {
+                let _ = DestroyWindow(hwnd);
+            }
+            true
+        }
+        Effect::SetTimer { id, ms, msg } => {
+            unsafe {
+                SetTimer(Some(hwnd), id, ms, None);
+            }
+            runtime.timer_msgs.insert(id, msg);
+            false
+        }
+        Effect::KillTimer(id) => {
+            unsafe {
+                let _ = KillTimer(Some(hwnd), id);
+            }
+            runtime.timer_msgs.remove(&id);
+            false
+        }
     }
 }
 
