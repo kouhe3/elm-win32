@@ -121,11 +121,17 @@ impl WindowConfig {
 const BASE_FONT_PX: i32 = 14;
 
 /// Create the UI font sized for `dpi`. The caller owns the returned HFONT.
+///
+/// The face is the system message font, the same one dialogs and message boxes
+/// use: Microsoft YaHei UI on a zh-CN Windows, Segoe UI on an en-US one.
+/// Hardcoding Segoe UI made GDI font-link every CJK glyph to a fallback, so a
+/// mixed line carried two sets of text metrics and drifted from the native
+/// controls next to it. Only the face is borrowed; the size stays at the
+/// 14-dpi-unit body size the layout is designed around.
 pub(crate) fn ui_font(dpi: u32) -> Option<HFONT> {
     unsafe {
-        let face = w!("Segoe UI");
-        let face_slice = face.as_wide();
-        let len = face_slice.len().min(31);
+        let face = system_face();
+        let len = face.len().min(31);
         // lfHeight is in device pixels; round the 96-dpi baseline up to this DPI.
         let height = ((BASE_FONT_PX as i64 * dpi as i64 + 48) / 96) as i32;
         let mut lf = LOGFONTW {
@@ -134,8 +140,41 @@ pub(crate) fn ui_font(dpi: u32) -> Option<HFONT> {
             lfQuality: CLEARTYPE_QUALITY,
             ..Default::default()
         };
-        lf.lfFaceName[..len].copy_from_slice(&face_slice[..len]);
+        lf.lfFaceName[..len].copy_from_slice(&face[..len]);
         Some(CreateFontIndirectW(&lf))
+    }
+}
+
+/// UTF-16 face name of the system message font, or `Segoe UI` when the query
+/// fails.
+fn system_face() -> Vec<u16> {
+    let mut metrics = NONCLIENTMETRICSW {
+        cbSize: mem::size_of::<NONCLIENTMETRICSW>() as u32,
+        ..Default::default()
+    };
+    let queried = unsafe {
+        SystemParametersInfoW(
+            SPI_GETNONCLIENTMETRICS,
+            metrics.cbSize,
+            Some(&mut metrics as *mut _ as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    let face: Vec<u16> = if queried.is_ok() {
+        metrics
+            .lfMessageFont
+            .lfFaceName
+            .iter()
+            .copied()
+            .take_while(|unit| *unit != 0)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    if face.is_empty() {
+        "Segoe UI".encode_utf16().collect()
+    } else {
+        face
     }
 }
 
