@@ -418,6 +418,11 @@ impl LayoutEngine {
     /// when it positions the native controls. Text is measured with the font
     /// the control renders with and converted back to logical units, so the
     /// box matches the glyphs the user sees at this DPI.
+    ///
+    /// Button height is text + 8 (28 at the 14 px body font, the height of a
+    /// real Win32 dialog button) and a checkbox row is exactly its text
+    /// height, so the 8 px spacing the Windows layout guidance asks for reads
+    /// as spacing rather than as slack inside an oversized control.
     fn default_widget_size<Msg: Clone>(
         &self,
         widget: &Widget<Msg>,
@@ -436,7 +441,7 @@ impl LayoutEngine {
         match widget.without_key() {
             Widget::Button { text, .. } => {
                 let (tw, th) = measure(text);
-                ((tw + 32.0).max(60.0), (th + 14.0).max(28.0))
+                ((tw + 32.0).max(64.0), (th + 8.0).max(26.0))
             }
             Widget::Label { text, .. } => {
                 let (tw, th) = measure(text);
@@ -445,11 +450,11 @@ impl LayoutEngine {
             Widget::TextEdit { .. } => (180.0, 26.0),
             Widget::CheckBox { text, .. } => {
                 let (tw, th) = measure(text);
-                (tw + 34.0, th.max(24.0))
+                (tw + 34.0, th)
             }
             Widget::RadioButton { text, .. } => {
                 let (tw, th) = measure(text);
-                (tw + 34.0, th.max(24.0))
+                (tw + 34.0, th)
             }
             Widget::ComboBox { .. } => (160.0, 26.0),
             Widget::ComboBoxEx { .. } => (160.0, 26.0),
