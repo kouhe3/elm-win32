@@ -165,6 +165,7 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
             available_size.0 / dpi_factor,
             available_size.1 / dpi_factor,
             font,
+            dpi_factor,
         );
         let mut pos = 0usize;
         Self::apply_bounds_recursive(tree, node_tree, dpi_factor, &rects, &mut pos);

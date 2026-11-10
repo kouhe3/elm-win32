@@ -261,15 +261,22 @@ impl LayoutEngine {
 
     /// Compute layouts for all widgets in the tree and return a list of resolved `Rect`s
     /// in preorder matching the NodeTree traversal order.
+    ///
+    /// `available_width`/`available_height` and the returned rects are in
+    /// 96-dpi units. `font` is the font the controls actually render with, so
+    /// intrinsic text sizes are measured in device pixels and divided by
+    /// `dpi_factor` to get logical units; GDI text metrics are not linear in
+    /// the font size, so measuring at 96 dpi and scaling afterwards clips text.
     pub fn compute<Msg: Clone>(
         &mut self,
         root: &Widget<Msg>,
         available_width: f32,
         available_height: f32,
         font: Option<HFONT>,
+        dpi_factor: f32,
     ) -> Vec<Rect> {
         self.taffy.clear();
-        let root_node = self.build_node(root, font);
+        let root_node = self.build_node(root, font, dpi_factor);
 
         let space = Size {
             width: if available_width > 0.0 {
@@ -291,7 +298,12 @@ impl LayoutEngine {
         results
     }
 
-    fn build_node<Msg: Clone>(&mut self, widget: &Widget<Msg>, font: Option<HFONT>) -> NodeId {
+    fn build_node<Msg: Clone>(
+        &mut self,
+        widget: &Widget<Msg>,
+        font: Option<HFONT>,
+        dpi_factor: f32,
+    ) -> NodeId {
         let widget = widget.without_key();
         match widget {
             Widget::Column {
@@ -306,7 +318,10 @@ impl LayoutEngine {
                 };
 
                 let child_nodes: Vec<NodeId> =
-                    children.iter().map(|c| self.build_node(c, font)).collect();
+                    children
+                        .iter()
+                        .map(|c| self.build_node(c, font, dpi_factor))
+                        .collect();
                 let style = taffy::Style {
                     display: Display::Flex,
                     flex_direction,
@@ -352,7 +367,8 @@ impl LayoutEngine {
             _ => {
                 let explicit_bounds = widget.bounds();
                 let layout = widget.layout_style();
-                let (default_w, default_h) = self.default_widget_size(widget, font);
+                let (default_w, default_h) =
+                    self.default_widget_size(widget, font, dpi_factor);
 
                 // Priority: explicit layout style > explicit bounds > default intrinsic size
                 let width = if !layout.width.is_auto() {
@@ -397,27 +413,42 @@ impl LayoutEngine {
         }
     }
 
+    /// Intrinsic sizes are expressed in 96-dpi units, like every other length
+    /// in this tree; the runtime multiplies resolved rects by the DPI factor
+    /// when it positions the native controls. Text is measured with the font
+    /// the control renders with and converted back to logical units, so the
+    /// box matches the glyphs the user sees at this DPI.
     fn default_widget_size<Msg: Clone>(
         &self,
         widget: &Widget<Msg>,
         font: Option<HFONT>,
+        dpi_factor: f32,
     ) -> (f32, f32) {
+        let scale = if dpi_factor > 0.0 {
+            1.0 / dpi_factor
+        } else {
+            1.0
+        };
+        let measure = |text: &str| {
+            let (tw, th) = measure_text(text, font);
+            (tw * scale, th * scale)
+        };
         match widget.without_key() {
             Widget::Button { text, .. } => {
-                let (tw, th) = measure_text(text, font);
+                let (tw, th) = measure(text);
                 ((tw + 32.0).max(60.0), (th + 14.0).max(28.0))
             }
             Widget::Label { text, .. } => {
-                let (tw, th) = measure_text(text, font);
+                let (tw, th) = measure(text);
                 (tw + 4.0, th.max(20.0))
             }
             Widget::TextEdit { .. } => (180.0, 26.0),
             Widget::CheckBox { text, .. } => {
-                let (tw, th) = measure_text(text, font);
+                let (tw, th) = measure(text);
                 (tw + 34.0, th.max(24.0))
             }
             Widget::RadioButton { text, .. } => {
-                let (tw, th) = measure_text(text, font);
+                let (tw, th) = measure(text);
                 (tw + 34.0, th.max(24.0))
             }
             Widget::ComboBox { .. } => (160.0, 26.0),
@@ -475,7 +506,7 @@ mod tests {
             .push(Button::new("C").height(30.0).width(80.0))
             .into();
 
-        let rects = engine.compute(&root, 500.0, 500.0, None);
+        let rects = engine.compute(&root, 500.0, 500.0, None, 1.0);
         assert_eq!(rects.len(), 4); // Root + 3 children
 
         // Child 1 (Button A): y = 0.0, h = 30.0
@@ -500,7 +531,7 @@ mod tests {
             .push(Button::new("B").width(60.0).height(25.0))
             .into();
 
-        let rects = engine.compute(&root, 500.0, 500.0, None);
+        let rects = engine.compute(&root, 500.0, 500.0, None, 1.0);
         assert_eq!(rects.len(), 3); // Root + 2 children
 
         // Child 1 (Button A): x = 0.0, w = 50.0
@@ -527,7 +558,7 @@ mod tests {
             )
             .into();
 
-        let rects = engine.compute(&root, 400.0, 400.0, None);
+        let rects = engine.compute(&root, 400.0, 400.0, None, 1.0);
         assert_eq!(rects.len(), 5); // Root Column, Label, Inner Row, Btn1, Btn2
 
         // Label
