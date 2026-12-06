@@ -2,6 +2,13 @@
 name = "elm-win32"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85"
+description = "Declarative, retained-mode Win32 GUI built on The Elm Architecture, with taffy flexbox layout"
+license = "Unlicense"
+readme = "../../README.MD"
+repository = "https://github.com/kouhe3/elm-win32"
+keywords = ["gui", "win32", "taffy", "layout"]
+categories = ["gui"]
 
 [dependencies]
 windows = { version = "0.101.0", features = [
