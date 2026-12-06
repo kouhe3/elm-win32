@@ -5,7 +5,7 @@ use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
-fn insert_column(hwnd: HWND, text: &str, width: f32) {
+fn insert_column(hwnd: HWND, index: usize, text: &str, width: f32) {
     let mut wide: Vec<u16> = text.encode_utf16().collect();
     wide.push(0);
     let column = HDITEMW {
@@ -20,7 +20,7 @@ fn insert_column(hwnd: HWND, text: &str, width: f32) {
         SendMessageW(
             hwnd,
             HDM_INSERTITEMW,
-            Some(WPARAM(0)),
+            Some(WPARAM(index)),
             Some(LPARAM(std::ptr::from_ref(&column) as isize)),
         );
     }
@@ -50,8 +50,8 @@ pub(crate) fn create_header_hwnd(
         )?
     };
 
-    for (text, width) in columns {
-        insert_column(hwnd, text, *width);
+    for (index, (text, width)) in columns.iter().enumerate() {
+        insert_column(hwnd, index, text, *width);
     }
 
     Ok(hwnd)
@@ -69,8 +69,8 @@ pub(crate) fn update_header_hwnd<Msg>(hwnd: HWND, old: &Widget<Msg>, new: &Widge
                 let _ = SendMessageW(hwnd, HDM_DELETEITEM, Some(WPARAM(i)), None);
             }
         }
-        for (text, width) in new_columns {
-            insert_column(hwnd, text, *width);
+        for (index, (text, width)) in new_columns.iter().enumerate() {
+            insert_column(hwnd, index, text, *width);
         }
     }
 }

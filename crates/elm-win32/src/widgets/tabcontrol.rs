@@ -5,7 +5,7 @@ use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
-fn insert_tab(hwnd: HWND, text: &str) {
+fn insert_tab(hwnd: HWND, index: usize, text: &str) {
     let mut wide: Vec<u16> = text.encode_utf16().collect();
     wide.push(0);
     let tab = TCITEMW {
@@ -18,7 +18,7 @@ fn insert_tab(hwnd: HWND, text: &str) {
         SendMessageW(
             hwnd,
             TCM_INSERTITEMW,
-            Some(WPARAM(0)),
+            Some(WPARAM(index)),
             Some(LPARAM(std::ptr::from_ref(&tab) as isize)),
         );
     }
@@ -48,8 +48,8 @@ pub(crate) fn create_tabcontrol_hwnd(
         )?
     };
 
-    for text in tabs {
-        insert_tab(hwnd, text);
+    for (index, text) in tabs.iter().enumerate() {
+        insert_tab(hwnd, index, text);
     }
 
     if let Some(idx) = selected {
@@ -87,8 +87,8 @@ pub(crate) fn update_tabcontrol_hwnd<Msg>(hwnd: HWND, old: &Widget<Msg>, new: &W
         unsafe {
             let _ = SendMessageW(hwnd, TCM_DELETEALLITEMS, None, None);
         }
-        for text in new_tabs {
-            insert_tab(hwnd, text);
+        for (index, text) in new_tabs.iter().enumerate() {
+            insert_tab(hwnd, index, text);
         }
     }
 

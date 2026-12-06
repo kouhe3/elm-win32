@@ -6,7 +6,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
 fn add_items(hwnd: HWND, items: &[String]) {
-    for item in items {
+    for (index, item) in items.iter().enumerate() {
         let mut wide: Vec<u16> = item.encode_utf16().collect();
         wide.push(0);
         let item = COMBOBOXEXITEMW {
@@ -24,7 +24,7 @@ fn add_items(hwnd: HWND, items: &[String]) {
             SendMessageW(
                 hwnd,
                 CBEM_INSERTITEMW,
-                Some(WPARAM(0)),
+                Some(WPARAM(index)),
                 Some(LPARAM(std::ptr::from_ref(&item) as isize)),
             );
         }
