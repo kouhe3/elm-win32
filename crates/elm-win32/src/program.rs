@@ -4,7 +4,7 @@ use crate::wndproc::wndproc;
 use std::mem;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::{
-    CLEARTYPE_QUALITY, CreateFontIndirectW, DeleteObject, HFONT, HGDIOBJ, LOGFONTW,
+    CLEARTYPE_QUALITY, CreateFontIndirectW, DEFAULT_CHARSET, HFONT, LOGFONTW,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{
@@ -120,7 +120,15 @@ impl WindowConfig {
 /// Base font height in pixels, expressed at 96 dpi.
 const BASE_FONT_PX: i32 = 14;
 
-/// Create the UI font sized for `dpi`. The caller owns the returned HFONT.
+/// Device-pixel height of the UI font at `dpi`, rounded from the 96-dpi
+/// baseline. GDI selects whole pixels anyway; rounding here keeps the font
+/// size and the layout measurement derived from it in step.
+fn font_px(dpi: u32) -> i32 {
+    ((BASE_FONT_PX as i64 * dpi as i64 + 48) / 96) as i32
+}
+
+/// Create the UI font sized for `dpi`, or `None` when GDI cannot create it.
+/// The caller owns the returned HFONT.
 ///
 /// The face is the system message font, the same one dialogs and message boxes
 /// use: Microsoft YaHei UI on a zh-CN Windows, Segoe UI on an en-US one.
@@ -132,16 +140,18 @@ pub(crate) fn ui_font(dpi: u32) -> Option<HFONT> {
     unsafe {
         let face = system_face();
         let len = face.len().min(31);
-        // lfHeight is in device pixels; round the 96-dpi baseline up to this DPI.
-        let height = ((BASE_FONT_PX as i64 * dpi as i64 + 48) / 96) as i32;
         let mut lf = LOGFONTW {
-            lfHeight: -height,
+            // lfHeight is in device pixels; a negative value asks for the
+            // character height rather than the cell height.
+            lfHeight: -font_px(dpi),
             lfWeight: 400,
+            lfCharSet: DEFAULT_CHARSET,
             lfQuality: CLEARTYPE_QUALITY,
             ..Default::default()
         };
         lf.lfFaceName[..len].copy_from_slice(&face[..len]);
-        Some(CreateFontIndirectW(&lf))
+        let font = CreateFontIndirectW(&lf);
+        (!font.is_invalid()).then_some(font)
     }
 }
 
@@ -360,9 +370,6 @@ fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
 
     // Cleanup
     unsafe {
-        if let Some(f) = runtime.font {
-            let _ = DeleteObject(HGDIOBJ(f.0));
-        }
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         let _ = Box::from_raw(handle_ptr);
     }
@@ -490,5 +497,13 @@ mod tests {
         let cmd = app.update(Msg::Click, &mut model);
         assert_eq!(model.count, 1);
         assert!(cmd.into_vec().is_empty());
+    }
+
+    #[test]
+    fn test_ui_font_height_rounds_to_device_pixels() {
+        assert_eq!(font_px(96), 14);
+        assert_eq!(font_px(120), 18);
+        assert_eq!(font_px(144), 21);
+        assert_eq!(font_px(192), 28);
     }
 }

@@ -317,11 +317,10 @@ impl LayoutEngine {
                     _ => FlexDirection::Column,
                 };
 
-                let child_nodes: Vec<NodeId> =
-                    children
-                        .iter()
-                        .map(|c| self.build_node(c, font, dpi_factor))
-                        .collect();
+                let child_nodes: Vec<NodeId> = children
+                    .iter()
+                    .map(|c| self.build_node(c, font, dpi_factor))
+                    .collect();
                 let style = taffy::Style {
                     display: Display::Flex,
                     flex_direction,
@@ -367,8 +366,7 @@ impl LayoutEngine {
             _ => {
                 let explicit_bounds = widget.bounds();
                 let layout = widget.layout_style();
-                let (default_w, default_h) =
-                    self.default_widget_size(widget, font, dpi_factor);
+                let (default_w, default_h) = self.default_widget_size(widget, font, dpi_factor);
 
                 // Priority: explicit layout style > explicit bounds > default intrinsic size
                 let width = if !layout.width.is_auto() {
@@ -419,10 +417,11 @@ impl LayoutEngine {
     /// the control renders with and converted back to logical units, so the
     /// box matches the glyphs the user sees at this DPI.
     ///
-    /// Button height is text + 8 (28 at the 14 px body font, the height of a
-    /// real Win32 dialog button) and a checkbox row is exactly its text
-    /// height, so the 8 px spacing the Windows layout guidance asks for reads
-    /// as spacing rather than as slack inside an oversized control.
+    /// Button height is text + 8 (28 with YaHei UI's 20 px text cell, 27 with
+    /// Segoe UI's 19 px one — the height of a real Win32 dialog button) and a
+    /// checkbox row is exactly its text height, so the 8 px spacing the
+    /// Windows layout guidance asks for reads as spacing rather than as slack
+    /// inside an oversized control.
     fn default_widget_size<Msg: Clone>(
         &self,
         widget: &Widget<Msg>,
@@ -499,7 +498,7 @@ impl LayoutEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widget::{Button, Column, Label, Row};
+    use crate::widget::{Button, Column, Label, Row, TextEdit};
 
     #[test]
     fn test_column_layout_spacing() {
@@ -581,5 +580,18 @@ mod tests {
         // Btn2 inside Row
         assert_eq!(rects[4].x, 20.0 + 50.0 + 8.0); // 78.0
         assert_eq!(rects[4].y, 50.0);
+    }
+
+    #[test]
+    fn test_fixed_intrinsic_sizes_stay_logical_at_high_dpi() {
+        let mut engine = LayoutEngine::new();
+        let root: Widget<()> = Column::new().push(TextEdit::new("")).into();
+
+        // `compute` is fed 96-dpi units; fixed intrinsic sizes must not be
+        // multiplied by the DPI factor used for text measurement.
+        let rects = engine.compute(&root, 500.0, 500.0, None, 2.0);
+        assert_eq!(rects.len(), 2);
+        assert_eq!(rects[1].w, 180.0);
+        assert_eq!(rects[1].h, 26.0);
     }
 }

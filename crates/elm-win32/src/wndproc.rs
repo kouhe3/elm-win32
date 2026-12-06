@@ -44,7 +44,24 @@ pub(crate) unsafe extern "system" fn wndproc(
         }
         WM_DPICHANGED => {
             let new_dpi = wparam.0 as u32 & 0xFFFF;
-            unsafe { (handle.on_dpi_changed)(handle.data, new_dpi) };
+            // Per-monitor-v2 expects the app to adopt the suggested rect;
+            // ignoring it leaves the window at its old physical size, so the
+            // logical client area shrinks when it moves to a higher-DPI
+            // display. Apply it after the new font and factor are installed so
+            // the resulting WM_SIZE lays out with the final metrics.
+            let suggested = unsafe { &*(lparam.0 as *const RECT) };
+            unsafe {
+                (handle.on_dpi_changed)(handle.data, new_dpi);
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    suggested.left,
+                    suggested.top,
+                    suggested.right - suggested.left,
+                    suggested.bottom - suggested.top,
+                    SWP_NOACTIVATE | SWP_NOZORDER,
+                );
+            }
             LRESULT(0)
         }
         WM_TIMER => {
