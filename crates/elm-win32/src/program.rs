@@ -8,7 +8,8 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, GetDpiForWindow,
+    SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
@@ -115,14 +116,16 @@ impl<Msg> Cmd<Msg> {
 
 /// The main window created by [`Program::run`].
 ///
-/// `width` and `height` are the outer window size in physical pixels at the
-/// initial DPI; the client area, which layout uses, is slightly smaller.
+/// `width` and `height` are the outer window size in 96-dpi logical units, the
+/// same unit every widget size uses; they are scaled by the system DPI when
+/// the window is created. The client area, which layout uses, is slightly
+/// smaller because it excludes the frame.
 pub struct WindowConfig {
     /// Window title shown in the title bar and taskbar.
     pub title: String,
-    /// Outer window width.
+    /// Outer window width in 96-dpi logical units.
     pub width: f32,
-    /// Outer window height.
+    /// Outer window height in 96-dpi logical units.
     pub height: f32,
     /// Whether the window starts in the topmost z-order band.
     pub topmost: bool,
@@ -154,6 +157,12 @@ const BASE_FONT_PX: i32 = 14;
 /// size and the layout measurement derived from it in step.
 fn font_px(dpi: u32) -> i32 {
     ((BASE_FONT_PX as i64 * dpi as i64 + 48) / 96) as i32
+}
+
+/// Convert a 96-dpi logical size to the physical pixels `CreateWindowExW`
+/// expects, rounding to the nearest device pixel.
+fn physical_size(logical: f32, dpi: u32) -> i32 {
+    (logical * dpi as f32 / 96.0).round() as i32
 }
 
 /// Create the UI font sized for `dpi`, or `None` when GDI cannot create it.
@@ -305,6 +314,13 @@ fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
     if config.topmost {
         ex_style |= WS_EX_TOPMOST;
     }
+    // WindowConfig is expressed in 96-dpi units like every widget size, while
+    // CreateWindowExW takes physical pixels. Without this scaling the same
+    // configuration shrinks in logical terms on a 125%/150% display and the
+    // content overflows the client area.
+    let system_dpi = unsafe { GetDpiForSystem() };
+    let width = physical_size(config.width, system_dpi);
+    let height = physical_size(config.height, system_dpi);
     let hwnd = unsafe {
         CreateWindowExW(
             ex_style,
@@ -313,8 +329,8 @@ fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
-            config.width as i32,
-            config.height as i32,
+            width,
+            height,
             None,
             None,
             Some(hinstance),
@@ -575,5 +591,14 @@ mod tests {
         assert_eq!(font_px(120), 18);
         assert_eq!(font_px(144), 21);
         assert_eq!(font_px(192), 28);
+    }
+
+    #[test]
+    fn test_window_size_scales_from_logical_units() {
+        assert_eq!(physical_size(920.0, 96), 920);
+        assert_eq!(physical_size(920.0, 120), 1150);
+        assert_eq!(physical_size(920.0, 144), 1380);
+        assert_eq!(physical_size(680.0, 144), 1020);
+        assert_eq!(physical_size(680.0, 192), 1360);
     }
 }

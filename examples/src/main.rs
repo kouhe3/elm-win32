@@ -290,6 +290,6 @@ fn main() {
     App.run(WindowConfig::new(
         "Widget Gallery (Taffy Powered)",
         920.0,
-        780.0,
+        680.0,
     ));
 }
