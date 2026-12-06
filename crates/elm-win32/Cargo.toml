@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-windows = { version = "0.62.2", features = [
+windows = { version = "0.101.0", features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_System_LibraryLoader",
     "Win32_UI_Input_KeyboardAndMouse",
@@ -13,4 +13,4 @@ windows = { version = "0.62.2", features = [
     "Win32_UI_Controls",
     "Win32_Foundation",
 ] }
-taffy = "0.14.0"
+taffy = "0.15.1"

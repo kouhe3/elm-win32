@@ -342,8 +342,14 @@ impl LayoutEngine {
                         width: layout.gap_col.to_length_percentage(),
                         height: layout.gap_row.to_length_percentage(),
                     },
-                    align_items: layout.align_items.and_then(|a| a.to_align_items()),
-                    justify_content: layout.justify_content.and_then(|j| j.to_justify_content()),
+                    align_items: layout
+                        .align_items
+                        .and_then(|a| a.to_align_items())
+                        .unwrap_or(AlignItems::NORMAL),
+                    justify_content: layout
+                        .justify_content
+                        .and_then(|j| j.to_justify_content())
+                        .unwrap_or(JustifyContent::NORMAL),
                     flex_grow: layout.flex_grow,
                     flex_shrink: layout.flex_shrink,
                     ..Default::default()
