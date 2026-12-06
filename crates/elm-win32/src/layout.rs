@@ -9,26 +9,34 @@ use windows::Win32::Graphics::Gdi::{
 /// Length representation for layout dimensions.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum Length {
+    /// Size to content (`auto`).
     #[default]
     Auto,
+    /// Fixed size in 96-dpi logical pixels.
     Px(f32),
+    /// Percentage of the parent's content box, `0.0..=100.0`.
     Percent(f32),
+    /// Take all remaining space on that axis.
     Fill,
 }
 
 impl Length {
+    /// Shorthand for [`Length::Px`].
     pub const fn px(v: f32) -> Self {
         Length::Px(v)
     }
 
+    /// Shorthand for [`Length::Percent`].
     pub const fn percent(p: f32) -> Self {
         Length::Percent(p)
     }
 
+    /// Whether this is [`Length::Auto`].
     pub fn is_auto(self) -> bool {
         matches!(self, Length::Auto)
     }
 
+    /// Convert to a taffy size dimension.
     pub fn to_dimension(self) -> Dimension {
         match self {
             Length::Auto => Dimension::auto(),
@@ -38,6 +46,7 @@ impl Length {
         }
     }
 
+    /// Convert to a taffy inner length (padding, borders).
     pub fn to_length_percentage(self) -> LengthPercentage {
         match self {
             Length::Auto => LengthPercentage::length(0.0),
@@ -47,6 +56,7 @@ impl Length {
         }
     }
 
+    /// Convert to a taffy outer length that may stay `auto` (margins).
     pub fn to_length_percentage_auto(self) -> LengthPercentageAuto {
         match self {
             Length::Auto => LengthPercentageAuto::auto(),
@@ -69,15 +79,23 @@ impl From<i32> for Length {
     }
 }
 
+/// Cross-axis or main-axis alignment, mirroring the flexbox values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Align {
+    /// Pack at the start of the axis.
     #[default]
     Start,
+    /// Center on the axis.
     Center,
+    /// Pack at the end of the axis.
     End,
+    /// Stretch children to fill the cross axis.
     Stretch,
+    /// Equal space between children (justify-content only).
     SpaceBetween,
+    /// Half-size space around each child (justify-content only).
     SpaceAround,
+    /// Equal space around and between children (justify-content only).
     SpaceEvenly,
 }
 
@@ -105,15 +123,21 @@ impl Align {
     }
 }
 
+/// Per-side lengths for padding and margin.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Edges {
+    /// Left side.
     pub left: Length,
+    /// Right side.
     pub right: Length,
+    /// Top side.
     pub top: Length,
+    /// Bottom side.
     pub bottom: Length,
 }
 
 impl Edges {
+    /// Zero on every side.
     pub const ZERO: Self = Self {
         left: Length::Px(0.0),
         right: Length::Px(0.0),
@@ -121,6 +145,7 @@ impl Edges {
         bottom: Length::Px(0.0),
     };
 
+    /// The same length on every side.
     pub fn all(l: impl Into<Length>) -> Self {
         let len = l.into();
         Self {
@@ -131,6 +156,7 @@ impl Edges {
         }
     }
 
+    /// One length for top/bottom and one for left/right.
     pub fn symmetric(vertical: impl Into<Length>, horizontal: impl Into<Length>) -> Self {
         let v = vertical.into();
         let h = horizontal.into();
@@ -142,6 +168,7 @@ impl Edges {
         }
     }
 
+    /// Explicit top, right, bottom, left order (CSS convention).
     pub fn new(
         top: impl Into<Length>,
         right: impl Into<Length>,
@@ -156,6 +183,7 @@ impl Edges {
         }
     }
 
+    /// Convert to taffy padding.
     pub fn to_taffy_rect(self) -> taffy::Rect<LengthPercentage> {
         taffy::Rect {
             left: self.left.to_length_percentage(),
@@ -165,6 +193,7 @@ impl Edges {
         }
     }
 
+    /// Convert to taffy margins, where `Auto` stays automatic.
     pub fn to_taffy_rect_auto(self) -> taffy::Rect<LengthPercentageAuto> {
         taffy::Rect {
             left: self.left.to_length_percentage_auto(),
@@ -175,22 +204,42 @@ impl Edges {
     }
 }
 
+/// The flex properties carried by every node.
+///
+/// The defaults are `auto` size, no padding or margin, no gaps, `flex_grow:
+/// 0.0`, `flex_shrink: 1.0` and inherited alignment. Builders expose the
+/// common fields directly; use [`Style`](crate::Style) for the rest.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LayoutStyle {
+    /// Preferred width.
     pub width: Length,
+    /// Preferred height.
     pub height: Length,
+    /// Minimum width.
     pub min_width: Length,
+    /// Minimum height.
     pub min_height: Length,
+    /// Maximum width.
     pub max_width: Length,
+    /// Maximum height.
     pub max_height: Length,
+    /// Inner space between the node's edges and its content.
     pub padding: Edges,
+    /// Outer space around the node.
     pub margin: Edges,
+    /// Gap between rows of a [`Column`](crate::Column).
     pub gap_row: Length,
+    /// Gap between columns of a [`Row`](crate::Row).
     pub gap_col: Length,
+    /// Share of free main-axis space.
     pub flex_grow: f32,
+    /// Shrink factor when the parent is too small.
     pub flex_shrink: f32,
+    /// Cross-axis alignment of the node's children.
     pub align_items: Option<Align>,
+    /// Main-axis distribution of the node's children.
     pub justify_content: Option<Align>,
+    /// This node's own cross-axis alignment inside its parent.
     pub align_self: Option<Align>,
 }
 
@@ -253,6 +302,7 @@ impl Default for LayoutEngine {
 }
 
 impl LayoutEngine {
+    /// Create an empty engine; one is kept alive by the runtime.
     pub fn new() -> Self {
         Self {
             taffy: TaffyTree::new(),

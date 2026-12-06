@@ -19,19 +19,30 @@ use windows::core::*;
 /// they appear in the command. They exist so a pure `update` can still ask
 /// for window-level actions (topmost, focus, timers, quit).
 pub enum Effect<Msg> {
+    /// Add or remove `WS_EX_TOPMOST` and move the window in the z-order.
     SetTopmost(bool),
+    /// Return focus to the window that was foreground before this one opened.
     RestoreFocus,
+    /// Destroy the window and exit the message loop with this process code.
     Quit(i32),
+    /// Install a `WM_TIMER` that posts `msg` every `ms` milliseconds.
     SetTimer { id: usize, ms: u32, msg: Msg },
+    /// Remove the timer previously installed with this `id`.
     KillTimer(usize),
 }
 
+/// The result of `init`/`update`: messages to feed back into the loop and
+/// side effects for the runtime to execute.
+///
+/// Plain messages are queued in order; effects run immediately after the
+/// producing `update` returns.
 pub struct Cmd<Msg> {
     pub(crate) msgs: Vec<Msg>,
     pub(crate) effects: Vec<Effect<Msg>>,
 }
 
 impl<Msg> Cmd<Msg> {
+    /// Do nothing.
     pub fn none() -> Self {
         Cmd {
             msgs: Vec::new(),
@@ -39,7 +50,7 @@ impl<Msg> Cmd<Msg> {
         }
     }
 
-    /// Batch plain messages, preserving the original `Cmd::batch` API.
+    /// Queue several messages in order.
     pub fn batch(msgs: Vec<Msg>) -> Self {
         Cmd {
             msgs,
@@ -47,6 +58,7 @@ impl<Msg> Cmd<Msg> {
         }
     }
 
+    /// Run a single effect.
     pub fn effect(effect: Effect<Msg>) -> Self {
         Cmd {
             msgs: Vec::new(),
@@ -54,7 +66,7 @@ impl<Msg> Cmd<Msg> {
         }
     }
 
-    /// Combine commands, preserving message and effect order.
+    /// Concatenate commands, preserving message and effect order.
     pub fn all(cmds: Vec<Self>) -> Self {
         let mut msgs = Vec::new();
         let mut effects = Vec::new();
@@ -65,43 +77,59 @@ impl<Msg> Cmd<Msg> {
         Cmd { msgs, effects }
     }
 
+    /// Make the window topmost or restore it.
     pub fn set_topmost(topmost: bool) -> Self {
         Self::effect(Effect::SetTopmost(topmost))
     }
 
+    /// Give focus back to the window that was foreground before this one.
     pub fn restore_focus() -> Self {
         Self::effect(Effect::RestoreFocus)
     }
 
+    /// Close the window; `code` becomes the process exit code.
     pub fn quit(code: i32) -> Self {
         Self::effect(Effect::Quit(code))
     }
 
+    /// Start a repeating timer that posts `msg` every `ms` milliseconds.
     pub fn set_timer(id: usize, ms: u32, msg: Msg) -> Self {
         Self::effect(Effect::SetTimer { id, ms, msg })
     }
 
+    /// Stop the timer started with `id`.
     pub fn kill_timer(id: usize) -> Self {
         Self::effect(Effect::KillTimer(id))
     }
 
+    /// Split the command into its messages and effects.
     pub fn into_parts(self) -> (Vec<Msg>, Vec<Effect<Msg>>) {
         (self.msgs, self.effects)
     }
 
+    /// Drop the effects and keep only the queued messages.
     pub fn into_vec(self) -> Vec<Msg> {
         self.msgs
     }
 }
 
+/// The main window created by [`Program::run`].
+///
+/// `width` and `height` are the outer window size in physical pixels at the
+/// initial DPI; the client area, which layout uses, is slightly smaller.
 pub struct WindowConfig {
+    /// Window title shown in the title bar and taskbar.
     pub title: String,
+    /// Outer window width.
     pub width: f32,
+    /// Outer window height.
     pub height: f32,
+    /// Whether the window starts in the topmost z-order band.
     pub topmost: bool,
 }
 
 impl WindowConfig {
+    /// Create a normal (non-topmost) window configuration.
     pub fn new(title: &str, width: f32, height: f32) -> Self {
         Self {
             title: title.to_string(),
@@ -111,6 +139,7 @@ impl WindowConfig {
         }
     }
 
+    /// Start the window topmost.
     pub fn topmost(mut self, topmost: bool) -> Self {
         self.topmost = topmost;
         self
@@ -188,12 +217,52 @@ fn system_face() -> Vec<u16> {
     }
 }
 
+/// The Elm Architecture program: a model, messages, a pure update and a view.
+///
+/// `run` creates the window, owns the model and message loop, and calls
+/// `update` for every message the controls produce. The view is re-evaluated
+/// after any message or system resize/DPI change, and the returned tree is
+/// reconciled into native controls.
+///
+/// ```no_run
+/// # use elm_win32::{Cmd, Program, Widget, WindowConfig};
+/// #[derive(Clone)]
+/// enum Msg {}
+///
+/// struct App;
+///
+/// impl Program for App {
+///     type Model = ();
+///     type Msg = Msg;
+///
+///     fn init(&self) -> (Self::Model, Cmd<Self::Msg>) {
+///         ((), Cmd::none())
+///     }
+///
+///     fn update(&self, msg: Msg, _model: &mut ()) -> Cmd<Msg> {
+///         match msg {}
+///     }
+///
+///     fn view(&self, _model: &()) -> Widget<Msg> {
+///         Widget::None
+///     }
+/// }
+///
+/// fn main() {
+///     App.run(WindowConfig::new("App", 400.0, 300.0));
+/// }
+/// ```
 pub trait Program: Sized {
+    /// Application state owned by the runtime.
     type Model;
+    /// Message type produced by controls and effects.
     type Msg: Clone + 'static;
 
+    /// Build the initial model and any startup command.
     fn init(&self) -> (Self::Model, Cmd<Self::Msg>);
+    /// Apply one message to the model and return follow-up work.
     fn update(&self, msg: Self::Msg, model: &mut Self::Model) -> Cmd<Self::Msg>;
+    /// Describe the window contents for the current model.
     fn view(&self, model: &Self::Model) -> Widget<Self::Msg>;
 
     /// Message posted when the user closes the window. Returning `None`
@@ -202,6 +271,7 @@ pub trait Program: Sized {
         None
     }
 
+    /// Run the program until the window closes, returning its exit code.
     fn run(self, config: WindowConfig) -> i32 {
         launch(self, config)
     }

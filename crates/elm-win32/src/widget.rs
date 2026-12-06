@@ -1,3 +1,8 @@
+//! The declarative tree: [`Widget`], its variants, and the builder types that
+//! produce them. [`Program::view`](crate::Program::view) returns one tree per
+//! render; the runtime reconciles it against the previous tree and reuses
+//! native controls instead of recreating them.
+
 use crate::style::{Align, Edges, LayoutStyle, Length, Style};
 use std::rc::Rc;
 
@@ -9,10 +14,12 @@ pub use crate::style::Rect;
 pub struct ToggleHandler<Msg>(Rc<dyn Fn(i32) -> Msg>);
 
 impl<Msg> ToggleHandler<Msg> {
+    /// Wrap a closing handler; it receives the control's new `BST_*` state.
     pub fn new(f: impl Fn(i32) -> Msg + 'static) -> Self {
         Self(Rc::new(f))
     }
 
+    /// Invoke the handler with the control state reported by Win32.
     pub fn call(&self, state: i32) -> Msg {
         (self.0)(state)
     }
@@ -24,8 +31,20 @@ impl<Msg> std::fmt::Debug for ToggleHandler<Msg> {
     }
 }
 
+/// One node of the declarative UI tree.
+///
+/// Build nodes through the typed builders (for example [`Button::new`] or
+/// [`Column::new`]) and convert them with `.into()`; constructing variants by
+/// hand is possible but skips the builder defaults.
+///
+/// Reconciliation matches the new tree against the old one node by node:
+/// keyed siblings are matched by [`KeyExt::key`], unkeyed siblings by
+/// position, and a node whose variant changed is destroyed and recreated
+/// rather than updated.
 #[derive(Debug, Clone, Default)]
 pub enum Widget<Msg> {
+    /// Renders nothing and owns no native control. Useful as an empty branch
+    /// or as the view result when there is nothing to show.
     #[default]
     None,
     /// A transparent identity wrapper. It contributes no layout or native node.
@@ -33,14 +52,17 @@ pub enum Widget<Msg> {
         key: String,
         widget: Box<Widget<Msg>>,
     },
+    /// Vertical flex container, built by [`Column`].
     Column {
         children: Vec<Widget<Msg>>,
         layout: LayoutStyle,
     },
+    /// Horizontal flex container, built by [`Row`].
     Row {
         children: Vec<Widget<Msg>>,
         layout: LayoutStyle,
     },
+    /// Push button, built by [`Button`].
     Button {
         text: String,
         on_click: Option<Msg>,
@@ -48,11 +70,13 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         button_style: u32,
     },
+    /// Static text, built by [`Label`].
     Label {
         text: String,
         bounds: Rect,
         layout: LayoutStyle,
     },
+    /// Edit control, built by [`TextEdit`].
     TextEdit {
         text: String,
         on_change: Option<fn(String) -> Msg>,
@@ -62,12 +86,14 @@ pub enum Widget<Msg> {
         text_color: Option<u32>,
         bg_color: Option<u32>,
     },
+    /// Single-selection list box, built by [`ListBox`].
     ListBox {
         items: Vec<String>,
         on_select: Option<fn(usize) -> Msg>,
         bounds: Rect,
         layout: LayoutStyle,
     },
+    /// Combo box, built by [`ComboBox`].
     ComboBox {
         items: Vec<String>,
         selected: Option<usize>,
@@ -77,6 +103,7 @@ pub enum Widget<Msg> {
         bounds: Rect,
         layout: LayoutStyle,
     },
+    /// Extended combo box (`ComboBoxEx`), built by [`ComboBoxEx`].
     ComboBoxEx {
         items: Vec<String>,
         selected: Option<usize>,
@@ -84,6 +111,7 @@ pub enum Widget<Msg> {
         bounds: Rect,
         layout: LayoutStyle,
     },
+    /// Date/time picker, built by [`DateTime`].
     #[allow(clippy::type_complexity)]
     DateTime {
         format: u32,
@@ -91,6 +119,7 @@ pub enum Widget<Msg> {
         bounds: Rect,
         layout: LayoutStyle,
     },
+    /// Check box, built by [`CheckBox`].
     CheckBox {
         text: String,
         check_state: i32,
@@ -99,6 +128,7 @@ pub enum Widget<Msg> {
         bounds: Rect,
         layout: LayoutStyle,
     },
+    /// Radio button, built by [`RadioButton`].
     RadioButton {
         text: String,
         checked: bool,
@@ -107,11 +137,13 @@ pub enum Widget<Msg> {
         bounds: Rect,
         layout: LayoutStyle,
     },
+    /// Group box frame, built by [`GroupBox`].
     GroupBox {
         text: String,
         bounds: Rect,
         layout: LayoutStyle,
     },
+    /// Column header control, built by [`Header`].
     Header {
         columns: Vec<(String, f32)>,
         header_style: u32,
@@ -119,6 +151,7 @@ pub enum Widget<Msg> {
         bounds: Rect,
         layout: LayoutStyle,
     },
+    /// Tab control, built by [`TabControl`].
     TabControl {
         tabs: Vec<String>,
         selected: Option<usize>,
@@ -127,6 +160,7 @@ pub enum Widget<Msg> {
         bounds: Rect,
         layout: LayoutStyle,
     },
+    /// Toolbar of text buttons, built by [`Toolbar`].
     Toolbar {
         buttons: Vec<String>,
         toolbar_style: u32,
@@ -134,6 +168,7 @@ pub enum Widget<Msg> {
         bounds: Rect,
         layout: LayoutStyle,
     },
+    /// Horizontal trackbar (slider), built by [`Trackbar`].
     Trackbar {
         min: i32,
         max: i32,
@@ -147,7 +182,16 @@ pub enum Widget<Msg> {
     },
 }
 
+/// Adds a stable logical identity to any builder or node.
+///
+/// The key only has to be unique among the children of one parent; a
+/// duplicate panics before the native tree is touched. Reordering keyed
+/// siblings moves their existing HWNDs, so native state such as focus, caret
+/// and selection follows the key. Unkeyed nodes keep matching by position,
+/// which is why dynamic lists should carry a business id in their keys and
+/// messages.
 pub trait KeyExt<Msg>: Into<Widget<Msg>> + Sized {
+    /// Wrap `self` in a [`Widget::Keyed`] identity node.
     fn key(self, key: impl Into<String>) -> Widget<Msg> {
         Widget::Keyed {
             key: key.into(),
@@ -184,6 +228,7 @@ impl_key_ext!(
 impl<Msg> KeyExt<Msg> for Widget<Msg> {}
 
 impl<Msg> Widget<Msg> {
+    /// The identity key of this node, if it has one.
     pub fn key_value(&self) -> Option<&str> {
         match self {
             Widget::Keyed { key, .. } => Some(key),
@@ -191,6 +236,7 @@ impl<Msg> Widget<Msg> {
         }
     }
 
+    /// Strip any [`Widget::Keyed`] wrapper and return the inner node.
     pub fn without_key(&self) -> &Widget<Msg> {
         match self {
             Widget::Keyed { widget, .. } => widget.without_key(),
@@ -198,6 +244,7 @@ impl<Msg> Widget<Msg> {
         }
     }
 
+    /// Split this node into its optional key and the unkeyed inner node.
     pub fn into_without_key(self) -> (Option<String>, Widget<Msg>) {
         match self {
             Widget::Keyed { key, widget } => {
@@ -208,6 +255,7 @@ impl<Msg> Widget<Msg> {
         }
     }
 
+    /// Whether this node is a [`Widget::Column`] or [`Widget::Row`].
     pub fn is_container(&self) -> bool {
         matches!(
             self.without_key(),
@@ -215,6 +263,7 @@ impl<Msg> Widget<Msg> {
         )
     }
 
+    /// Child nodes of a container; empty for leaf nodes.
     pub fn children(&self) -> &[Widget<Msg>] {
         match self.without_key() {
             Widget::Column { children, .. } | Widget::Row { children, .. } => children,
@@ -222,10 +271,13 @@ impl<Msg> Widget<Msg> {
         }
     }
 
+    /// Whether two nodes share a variant and can therefore be updated in place.
     pub fn variant_eq(&self, other: &Self) -> bool {
         std::mem::discriminant(self.without_key()) == std::mem::discriminant(other.without_key())
     }
 
+    /// Explicit bounds stored by the builder (non-zero only when `pos`/`size`
+    /// were used); layout-computed rects live in the runtime instead.
     pub fn bounds(&self) -> Rect {
         match self.without_key() {
             Widget::Button { bounds, .. }
@@ -246,6 +298,7 @@ impl<Msg> Widget<Msg> {
         }
     }
 
+    /// The flex layout style attached to this node.
     pub fn layout_style(&self) -> LayoutStyle {
         match self.without_key() {
             Widget::Column { layout, .. }
@@ -271,11 +324,30 @@ impl<Msg> Widget<Msg> {
 
 // ---- Builder types ----
 
+/// Vertical flex container.
+///
+/// Children stack top to bottom in declaration order. A fresh `Column` is
+/// `width: Length::Fill` and `height: Auto`; free space is distributed by
+/// [`flex_grow`](Column::flex_grow). Sizes are 96-dpi logical pixels.
+///
+/// ```
+/// # use elm_win32::{Column, Label};
+/// let column: Column<()> = Column::new()
+///     .padding_all(8)
+///     .spacing(4)
+///     .push(Label::<()>::new("a"));
+/// # let _ = column;
+/// ```
 pub struct Column<Msg> {
     children: Vec<Widget<Msg>>,
     layout: LayoutStyle,
 }
 
+/// Horizontal flex container.
+///
+/// Children sit left to right in declaration order. A fresh `Row` is
+/// `width: Length::Fill` and `height: Auto`; free space is distributed by
+/// [`flex_grow`](Row::flex_grow). Sizes are 96-dpi logical pixels.
 pub struct Row<Msg> {
     children: Vec<Widget<Msg>>,
     layout: LayoutStyle,
@@ -286,6 +358,7 @@ pub struct Row<Msg> {
 macro_rules! flex_builder {
     ($name:ident) => {
         impl<Msg> $name<Msg> {
+            /// An empty container with `width: Length::Fill`.
             pub fn new() -> Self {
                 Self {
                     children: Vec::new(),
@@ -296,11 +369,13 @@ macro_rules! flex_builder {
                 }
             }
 
+            /// Append a child; builders convert through `Into<Widget<Msg>>`.
             pub fn push(mut self, widget: impl Into<Widget<Msg>>) -> Self {
                 self.children.push(widget.into());
                 self
             }
 
+            /// Set both the row and column gap between children.
             pub fn spacing(mut self, s: impl Into<Length>) -> Self {
                 let val = s.into();
                 self.layout.gap_row = val;
@@ -308,45 +383,56 @@ macro_rules! flex_builder {
                 self
             }
 
+            /// Alias for [`spacing`](Self::spacing).
             pub fn gap(self, g: impl Into<Length>) -> Self {
                 self.spacing(g)
             }
 
+            /// Per-side padding around the children.
             pub fn padding(mut self, p: Edges) -> Self {
                 self.layout.padding = p;
                 self
             }
 
+            /// Uniform padding around the children.
             pub fn padding_all(mut self, p: impl Into<Length>) -> Self {
                 self.layout.padding = Edges::all(p);
                 self
             }
 
+            /// Cross-axis alignment of children (`Start`, `Center`, `End`,
+            /// `Stretch`; space-* values do not apply here).
             pub fn align_items(mut self, a: Align) -> Self {
                 self.layout.align_items = Some(a);
                 self
             }
 
+            /// Main-axis distribution of children (`Start`/`Center`/`End`,
+            /// `Stretch`, `SpaceBetween`, `SpaceAround`, `SpaceEvenly`).
             pub fn justify_content(mut self, j: Align) -> Self {
                 self.layout.justify_content = Some(j);
                 self
             }
 
+            /// Container width; accepts pixels, percent or [`Length::Fill`].
             pub fn width(mut self, w: impl Into<Length>) -> Self {
                 self.layout.width = w.into();
                 self
             }
 
+            /// Container height; accepts pixels, percent or [`Length::Fill`].
             pub fn height(mut self, h: impl Into<Length>) -> Self {
                 self.layout.height = h.into();
                 self
             }
 
+            /// Share of the parent's free main-axis space (0.0 = fixed).
             pub fn flex_grow(mut self, g: f32) -> Self {
                 self.layout.flex_grow = g;
                 self
             }
 
+            /// How much this container shrinks when space is tight.
             pub fn flex_shrink(mut self, s: f32) -> Self {
                 self.layout.flex_shrink = s;
                 self
@@ -382,6 +468,12 @@ impl<Msg> From<Row<Msg>> for Widget<Msg> {
     }
 }
 
+/// Push button.
+///
+/// `on_click` carries the message produced by a click; the button label and
+/// all other properties come from the latest [`Widget`] the view returned.
+/// When no explicit size is set, the control is measured to fit the label plus
+/// the native dialog margins.
 pub struct Button<Msg> {
     text: String,
     on_click: Option<Msg>,
@@ -389,6 +481,7 @@ pub struct Button<Msg> {
 }
 
 impl<Msg> Button<Msg> {
+    /// Create a button with `text` as its label.
     pub fn new(text: &str) -> Self {
         Self {
             text: text.to_string(),
@@ -397,16 +490,19 @@ impl<Msg> Button<Msg> {
         }
     }
 
+    /// Emit `msg` when the button is clicked.
     pub fn on_click(mut self, msg: Msg) -> Self {
         self.on_click = Some(msg);
         self
     }
 
+    /// Explicit width in logical pixels (or percent/fill).
     pub fn width(mut self, w: impl Into<Length>) -> Self {
         self.style = self.style.width(w);
         self
     }
 
+    /// Explicit height in logical pixels (or percent/fill).
     pub fn height(mut self, h: impl Into<Length>) -> Self {
         self.style = self.style.height(h);
         self
@@ -422,6 +518,7 @@ impl<Msg> Button<Msg> {
         self
     }
 
+    /// Adjust the shared [`Style`]: button style, padding, colors, bounds.
     pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
         self.style = f(self.style);
         self
@@ -440,6 +537,10 @@ impl<Msg> From<Button<Msg>> for Widget<Msg> {
     }
 }
 
+/// Static text label (Win32 `STATIC`, `SS_LEFT`).
+///
+/// Labels are measured from the UI font, so they size themselves to their
+/// text unless a width or height is given.
 pub struct Label<Msg> {
     text: String,
     style: Style,
@@ -447,6 +548,7 @@ pub struct Label<Msg> {
 }
 
 impl<Msg> Label<Msg> {
+    /// Create a label showing `text`.
     pub fn new(text: &str) -> Self {
         Self {
             text: text.to_string(),
@@ -486,6 +588,12 @@ impl<Msg> From<Label<Msg>> for Widget<Msg> {
     }
 }
 
+/// Edit control.
+///
+/// The `text` passed to [`TextEdit::new`] is the displayed content for this
+/// render; input is reported through [`on_change`](TextEdit::on_change) on
+/// `EN_CHANGE`. Because the callback is a plain `fn(String) -> Msg` pointer,
+/// capturing closures have to go through a message that carries the item id.
 pub struct TextEdit<Msg> {
     text: String,
     on_change: Option<fn(String) -> Msg>,
@@ -494,6 +602,7 @@ pub struct TextEdit<Msg> {
 }
 
 impl<Msg> TextEdit<Msg> {
+    /// Create an edit control with initial `text`.
     pub fn new(text: &str) -> Self {
         Self {
             text: text.to_string(),
@@ -503,11 +612,13 @@ impl<Msg> TextEdit<Msg> {
         }
     }
 
+    /// Emit a message built from the full edit text on every change.
     pub fn on_change(mut self, f: fn(String) -> Msg) -> Self {
         self.on_change = Some(f);
         self
     }
 
+    /// Explicit width in logical pixels (or percent/fill).
     pub fn width(mut self, w: impl Into<Length>) -> Self {
         self.style = self.style.width(w);
         self
@@ -523,6 +634,8 @@ impl<Msg> TextEdit<Msg> {
         self
     }
 
+    /// Adjust the shared [`Style`], e.g. `.style(|s| s.edit_style(EditStyle::Password))`,
+    /// `.text_color(...)`, `.bg_color(...)`.
     pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
         self.style = f(self.style);
         self
@@ -543,6 +656,10 @@ impl<Msg> From<TextEdit<Msg>> for Widget<Msg> {
     }
 }
 
+/// Single-selection list box (`LBS_NOTIFY`, vertical scrollbar).
+///
+/// [`on_select`](ListBox::on_select) receives the zero-based index of the
+/// clicked item; replace `items` from the model to refresh the contents.
 pub struct ListBox<Msg> {
     items: Vec<String>,
     on_select: Option<fn(usize) -> Msg>,
@@ -551,6 +668,7 @@ pub struct ListBox<Msg> {
 }
 
 impl<Msg> ListBox<Msg> {
+    /// Create a list box with `items` in order.
     pub fn new(items: &[&str]) -> Self {
         Self {
             items: items.iter().map(|s| s.to_string()).collect(),
@@ -560,6 +678,7 @@ impl<Msg> ListBox<Msg> {
         }
     }
 
+    /// Emit a message built from the newly selected index.
     pub fn on_select(mut self, f: fn(usize) -> Msg) -> Self {
         self.on_select = Some(f);
         self
@@ -597,6 +716,15 @@ impl<Msg> From<ListBox<Msg>> for Widget<Msg> {
     }
 }
 
+/// Combo box.
+///
+/// The content style is chosen with `.style(|s| s.combobox_style(...))`:
+/// [`crate::style::ComboBoxStyle::DropdownList`] (default, not editable),
+/// [`crate::style::ComboBoxStyle::Dropdown`] or
+/// [`crate::style::ComboBoxStyle::Simple`]. Editable styles
+/// additionally report typed text through
+/// [`on_edit_change`](ComboBox::on_edit_change); the editable text itself is
+/// not part of the declaration tree, so keep it in the model.
 pub struct ComboBox<Msg> {
     items: Vec<String>,
     selected: Option<usize>,
@@ -607,6 +735,7 @@ pub struct ComboBox<Msg> {
 }
 
 impl<Msg> ComboBox<Msg> {
+    /// Create a combo box with `items` in order.
     pub fn new(items: &[&str]) -> Self {
         Self {
             items: items.iter().map(|s| s.to_string()).collect(),
@@ -618,16 +747,19 @@ impl<Msg> ComboBox<Msg> {
         }
     }
 
+    /// Preselect `idx`, or leave nothing selected when omitted.
     pub fn selected(mut self, idx: usize) -> Self {
         self.selected = Some(idx);
         self
     }
 
+    /// Emit a message built from the selected item index.
     pub fn on_select(mut self, f: fn(usize) -> Msg) -> Self {
         self.on_select = Some(f);
         self
     }
 
+    /// Emit a message built from the edited text (editable styles only).
     pub fn on_edit_change(mut self, f: fn(String) -> Msg) -> Self {
         self.on_edit_change = Some(f);
         self
@@ -663,6 +795,11 @@ impl<Msg> From<ComboBox<Msg>> for Widget<Msg> {
     }
 }
 
+/// Check box (`BS_AUTOCHECKBOX` by default).
+///
+/// The state is the raw Win32 `BST_*` value: 0 unchecked, 1 checked, 2
+/// indeterminate (three-state styles only). The toggle callback receives the
+/// new state so a message can carry it, e.g. `Msg::Toggled(state)`.
 pub struct CheckBox<Msg> {
     text: String,
     check_state: i32,
@@ -673,6 +810,7 @@ pub struct CheckBox<Msg> {
 }
 
 impl<Msg> CheckBox<Msg> {
+    /// Create an unchecked check box with `text` as its label.
     pub fn new(text: &str) -> Self {
         Self {
             text: text.to_string(),
@@ -684,21 +822,26 @@ impl<Msg> CheckBox<Msg> {
         }
     }
 
+    /// Start in the checked state (`BST_CHECKED`).
     pub fn checked(mut self) -> Self {
         self.check_state = 1; // BST_CHECKED
         self
     }
 
+    /// Set the initial `BST_*` state (`2` = indeterminate).
     pub fn check_state(mut self, state: i32) -> Self {
         self.check_state = state;
         self
     }
 
+    /// Choose the Win32 button style: `Auto` (default), `Manual` (the app must
+    /// call `BM_SETCHECK` itself), `ThreeState` or `Auto3State`.
     pub fn checkbox_style(mut self, s: crate::style::CheckBoxStyle) -> Self {
         self.checkbox_style = s;
         self
     }
 
+    /// Emit a message built from the new `BST_*` state on every click.
     pub fn on_toggle(mut self, f: impl Fn(i32) -> Msg + 'static) -> Self {
         self.on_toggle = Some(ToggleHandler::new(f));
         self
@@ -733,6 +876,11 @@ impl<Msg> From<CheckBox<Msg>> for Widget<Msg> {
     }
 }
 
+/// Radio button.
+///
+/// Radio buttons under the same parent form one group. Call
+/// [`group`](RadioButton::group) on the first button of each further logical
+/// group, which sets `WS_GROUP`.
 pub struct RadioButton<Msg> {
     text: String,
     checked: bool,
@@ -743,6 +891,7 @@ pub struct RadioButton<Msg> {
 }
 
 impl<Msg> RadioButton<Msg> {
+    /// Create a radio button showing `text`, initially `checked` or not.
     pub fn new(text: &str, checked: bool) -> Self {
         Self {
             text: text.to_string(),
@@ -754,11 +903,13 @@ impl<Msg> RadioButton<Msg> {
         }
     }
 
+    /// Start a new radio group at this control (`WS_GROUP`).
     pub fn group(mut self) -> Self {
         self.group = true;
         self
     }
 
+    /// Emit a message built from the new `BST_*` state.
     pub fn on_toggle(mut self, f: impl Fn(i32) -> Msg + 'static) -> Self {
         self.on_toggle = Some(ToggleHandler::new(f));
         self
@@ -793,6 +944,11 @@ impl<Msg> From<RadioButton<Msg>> for Widget<Msg> {
     }
 }
 
+/// Group box frame (`BS_GROUPBOX`).
+///
+/// This is a plain frame: it does not parent, clip or lay out other nodes, and
+/// it takes part in the flex flow like any leaf. Size it explicitly and place
+/// the controls it visually encloses as siblings.
 pub struct GroupBox<Msg> {
     text: String,
     style: Style,
@@ -800,6 +956,7 @@ pub struct GroupBox<Msg> {
 }
 
 impl<Msg> GroupBox<Msg> {
+    /// Create a frame with `text` as its caption.
     pub fn new(text: &str) -> Self {
         Self {
             text: text.to_string(),
@@ -834,6 +991,10 @@ impl<Msg> From<GroupBox<Msg>> for Widget<Msg> {
     }
 }
 
+/// Extended combo box (`ComboBoxEx32`, drop-down list).
+///
+/// Win32 uses this class for items with per-item images; this binding inserts
+/// text items only. Selection is reported as an index, like [`ComboBox`].
 pub struct ComboBoxEx<Msg> {
     items: Vec<String>,
     selected: Option<usize>,
@@ -843,6 +1004,7 @@ pub struct ComboBoxEx<Msg> {
 }
 
 impl<Msg> ComboBoxEx<Msg> {
+    /// Create a drop-down list with `items` in order.
     pub fn new(items: &[&str]) -> Self {
         Self {
             items: items.iter().map(|s| s.to_string()).collect(),
@@ -853,11 +1015,13 @@ impl<Msg> ComboBoxEx<Msg> {
         }
     }
 
+    /// Preselect `idx`, or leave nothing selected when omitted.
     pub fn selected(mut self, idx: usize) -> Self {
         self.selected = Some(idx);
         self
     }
 
+    /// Emit a message built from the selected item index.
     pub fn on_select(mut self, f: fn(usize) -> Msg) -> Self {
         self.on_select = Some(f);
         self
@@ -891,6 +1055,12 @@ impl<Msg> From<ComboBoxEx<Msg>> for Widget<Msg> {
     }
 }
 
+/// Date/time picker (`DATETIMEPICK_CLASS`).
+///
+/// The format is chosen with
+/// `.style(|s| s.datetime_format(crate::style::DateTimeFormat::Time))` and defaults to a
+/// short date. Changes arrive from `DTN_DATETIMECHANGE` as
+/// `(year, month, day, hour, minute, second)`.
 pub struct DateTime<Msg> {
     #[allow(clippy::type_complexity)]
     on_change: Option<fn(u16, u16, u16, u16, u16, u16) -> Msg>,
@@ -899,6 +1069,7 @@ pub struct DateTime<Msg> {
 }
 
 impl<Msg> DateTime<Msg> {
+    /// Create a picker showing the current date in the default format.
     pub fn new() -> Self {
         Self {
             on_change: None,
@@ -907,6 +1078,7 @@ impl<Msg> DateTime<Msg> {
         }
     }
 
+    /// Emit a message built from the new date and time components.
     #[allow(clippy::type_complexity)]
     pub fn on_change(mut self, f: fn(u16, u16, u16, u16, u16, u16) -> Msg) -> Self {
         self.on_change = Some(f);
@@ -946,6 +1118,11 @@ impl<Msg> From<DateTime<Msg>> for Widget<Msg> {
     }
 }
 
+/// Column header control.
+///
+/// `new` takes `(title, width)` pairs with widths in logical pixels. Column
+/// clicks are reported as zero-based indices. The control is created with
+/// `CCS_NORESIZE | CCS_NOPARENTALIGN | CCS_NODIVIDER`.
 pub struct Header<Msg> {
     columns: Vec<(String, f32)>,
     header_style: u32,
@@ -955,6 +1132,7 @@ pub struct Header<Msg> {
 }
 
 impl<Msg> Header<Msg> {
+    /// Create a header with one column per `(title, width)` pair.
     pub fn new(columns: &[(&str, f32)]) -> Self {
         Self {
             columns: columns.iter().map(|(t, w)| (t.to_string(), *w)).collect(),
@@ -970,11 +1148,13 @@ impl<Msg> Header<Msg> {
         self
     }
 
+    /// Extra `HDS_*` / common-control flags OR-ed into the window style.
     pub fn header_style(mut self, s: u32) -> Self {
         self.header_style = s;
         self
     }
 
+    /// Emit a message built from the clicked column index.
     pub fn on_column_click(mut self, f: fn(usize) -> Msg) -> Self {
         self.on_column_click = Some(f);
         self
@@ -1003,6 +1183,11 @@ impl<Msg> From<Header<Msg>> for Widget<Msg> {
     }
 }
 
+/// Tab control.
+///
+/// Only the tab strip is managed: [`on_tab_change`](TabControl::on_tab_change)
+/// reports the selected index and the view decides what to render inside the
+/// page. `selected` preselects a tab for this render.
 pub struct TabControl<Msg> {
     tabs: Vec<String>,
     selected: Option<usize>,
@@ -1013,6 +1198,7 @@ pub struct TabControl<Msg> {
 }
 
 impl<Msg> TabControl<Msg> {
+    /// Create a tab control with one tab per entry.
     pub fn new(tabs: &[&str]) -> Self {
         Self {
             tabs: tabs.iter().map(|s| s.to_string()).collect(),
@@ -1024,16 +1210,19 @@ impl<Msg> TabControl<Msg> {
         }
     }
 
+    /// Preselect `idx`, or leave the first tab selected when omitted.
     pub fn selected(mut self, idx: usize) -> Self {
         self.selected = Some(idx);
         self
     }
 
+    /// Extra `TCS_*` / common-control flags OR-ed into the window style.
     pub fn tab_style(mut self, s: u32) -> Self {
         self.tab_style = s;
         self
     }
 
+    /// Emit a message built from the newly selected tab index.
     pub fn on_tab_change(mut self, f: fn(usize) -> Msg) -> Self {
         self.on_tab_change = Some(f);
         self
@@ -1068,6 +1257,11 @@ impl<Msg> From<TabControl<Msg>> for Widget<Msg> {
     }
 }
 
+/// Toolbar with text-only buttons.
+///
+/// Buttons are inserted with `BTNS_BUTTON | BTNS_AUTOSIZE | BTNS_SHOWTEXT`;
+/// the reported index is the button's position in `buttons`. The control is
+/// created with `CCS_NORESIZE | CCS_NOPARENTALIGN | CCS_NODIVIDER`.
 pub struct Toolbar<Msg> {
     buttons: Vec<String>,
     toolbar_style: u32,
@@ -1077,6 +1271,7 @@ pub struct Toolbar<Msg> {
 }
 
 impl<Msg> Toolbar<Msg> {
+    /// Create a toolbar with one button per label.
     pub fn new(buttons: &[&str]) -> Self {
         Self {
             buttons: buttons.iter().map(|s| s.to_string()).collect(),
@@ -1087,11 +1282,13 @@ impl<Msg> Toolbar<Msg> {
         }
     }
 
+    /// Extra `TBSTYLE_*` / common-control flags OR-ed into the window style.
     pub fn toolbar_style(mut self, s: u32) -> Self {
         self.toolbar_style = s;
         self
     }
 
+    /// Emit a message built from the clicked button index.
     pub fn on_button_click(mut self, f: fn(usize) -> Msg) -> Self {
         self.on_button_click = Some(f);
         self
@@ -1125,6 +1322,12 @@ impl<Msg> From<Toolbar<Msg>> for Widget<Msg> {
     }
 }
 
+/// Horizontal trackbar (slider).
+///
+/// `min..=max` is the range and `position` the thumb position for this render;
+/// moves arrive from `WM_HSCROLL`. [`selection`](Trackbar::selection) draws a
+/// highlighted subrange and needs `TBS_ENABLESELRANGE` in
+/// [`trackbar_style`](Trackbar::trackbar_style).
 pub struct Trackbar<Msg> {
     min: i32,
     max: i32,
@@ -1138,6 +1341,7 @@ pub struct Trackbar<Msg> {
 }
 
 impl<Msg> Trackbar<Msg> {
+    /// Create a trackbar with `position` clamped inside `min..=max`.
     pub fn new(min: i32, max: i32, position: i32) -> Self {
         Self {
             min,

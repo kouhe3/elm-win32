@@ -1,14 +1,25 @@
+//! Shared visual and layout style values used by every builder.
+
 pub use crate::layout::{Align, Edges, LayoutStyle, Length};
 
+/// An explicit rectangle in 96-dpi logical pixels.
+///
+/// Builders normally leave this at [`Rect::ZERO`] and let the layout engine
+/// compute the rectangle; `Style::pos`/`Style::size` fill it in.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {
+    /// Left edge.
     pub x: f32,
+    /// Top edge.
     pub y: f32,
+    /// Width.
     pub w: f32,
+    /// Height.
     pub h: f32,
 }
 
 impl Rect {
+    /// A zero-sized rectangle at the origin.
     pub const ZERO: Self = Self {
         x: 0.0,
         y: 0.0,
@@ -23,11 +34,15 @@ impl Default for Rect {
     }
 }
 
+/// Push-button style (`BS_*` subset).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ButtonStyle {
+    /// Standard push button (`BS_PUSHBUTTON`).
     #[default]
     Normal,
+    /// Flat push button (`BS_FLAT`).
     Flat,
+    /// Default (accented) push button (`BS_DEFPUSHBUTTON`).
     Default,
 }
 
@@ -41,12 +56,18 @@ impl ButtonStyle {
     }
 }
 
+/// Check-box style (`BS_*` subset).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CheckBoxStyle {
+    /// Clicking toggles the box automatically (`BS_AUTOCHECKBOX`, default).
     #[default]
     Auto, // BS_AUTOCHECKBOX
-    Manual,     // BS_CHECKBOX
+    /// Clicking sends a notification only; the app sets the check state
+    /// (`BS_CHECKBOX`).
+    Manual, // BS_CHECKBOX
+    /// Three states, toggled by the app (`BS_3STATE`).
     ThreeState, // BS_3STATE
+    /// Three states, toggled automatically (`BS_AUTO3STATE`).
     Auto3State, // BS_AUTO3STATE
 }
 
@@ -61,11 +82,15 @@ impl CheckBoxStyle {
     }
 }
 
+/// Combo-box style (`CBS_*` subset).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ComboBoxStyle {
+    /// Drop-down list: the text field is read-only (`CBS_DROPDOWNLIST`, default).
     #[default]
     DropdownList,
+    /// Drop-down with an editable text field (`CBS_DROPDOWN`).
     Dropdown,
+    /// Permanently open list above the text field (`CBS_SIMPLE`).
     Simple,
 }
 
@@ -79,12 +104,17 @@ impl ComboBoxStyle {
     }
 }
 
+/// Date/time picker display format (`DTS_*` subset).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum DateTimeFormat {
+    /// Locale short date (`DTS_SHORTDATEFORMAT`, default).
     #[default]
     ShortDate,
+    /// Locale long date (`DTS_LONGDATEFORMAT`).
     LongDate,
+    /// Time only (`DTS_TIMEFORMAT`).
     Time,
+    /// Short date with a four-digit year (`DTS_SHORTDATECENTURYFORMAT`).
     ShortDateCentury,
 }
 
@@ -99,14 +129,21 @@ impl DateTimeFormat {
     }
 }
 
+/// Edit-control content style (`ES_*` subset).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum EditStyle {
+    /// One line of text (default).
     #[default]
     SingleLine,
+    /// Multi-line editor with Enter producing a new line.
     MultiLine,
+    /// Multi-line, read-only (`ES_MULTILINE | ES_READONLY`).
     MultiLineReadOnly,
+    /// Single-line, read-only (`ES_READONLY`).
     ReadOnly,
+    /// Password field (`ES_PASSWORD`).
     Password,
+    /// Digits only (`ES_NUMBER`).
     Number,
 }
 
@@ -123,15 +160,21 @@ impl EditStyle {
     }
 }
 
+/// A `COLORREF` value: `0x00BBGGRR`, not RGB.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Color(u32);
 
 impl Color {
+    /// White.
     pub const WHITE: Self = Self(0x00FFFFFF);
+    /// Black.
     pub const BLACK: Self = Self(0x00000000);
+    /// Mid gray.
     pub const GRAY: Self = Self(0x00808080);
+    /// Light gray.
     pub const LIGHT_GRAY: Self = Self(0x00E0E0E0);
 
+    /// Build a color from 8-bit components.
     pub fn rgb(r: u8, g: u8, b: u8) -> Self {
         Self((r as u32) | ((g as u32) << 8) | ((b as u32) << 16))
     }
@@ -147,36 +190,54 @@ impl From<u32> for Color {
     }
 }
 
+/// Accumulated per-widget style: bounds, flex layout and native flags.
+///
+/// Builders start from `Style::default()` and collect calls made on the
+/// widget (`.width(...)`, `.on_click(...)`, `.style(|s| ...)`); the conversion
+/// into [`Widget`](crate::Widget) splits it into the variant fields.
 #[derive(Default, Debug, Clone, PartialEq)]
 pub struct Style {
+    /// Explicit position and size; zero when the layout engine decides.
     pub bounds: Rect,
+    /// Flex properties (size, padding, margin, gaps, alignment).
     pub layout: LayoutStyle,
+    /// Native push-button style.
     pub button_style: ButtonStyle,
+    /// Native check-box style.
     pub checkbox_style: CheckBoxStyle,
+    /// Native combo-box style.
     pub combobox_style: ComboBoxStyle,
+    /// Date/time picker format.
     pub datetime_format: DateTimeFormat,
+    /// Edit-control content style.
     pub edit_style: EditStyle,
+    /// Text color for edit controls; `None` keeps the system default.
     pub text_color: Option<Color>,
+    /// Background color for edit controls; `None` keeps the system default.
     pub bg_color: Option<Color>,
 }
 
 impl Style {
+    /// An empty style with default layout and native flags.
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Set an absolute position (logical pixels) instead of relying on layout.
     pub fn pos(mut self, x: f32, y: f32) -> Self {
         self.bounds.x = x;
         self.bounds.y = y;
         self
     }
 
+    /// Set an absolute size in logical pixels.
     pub fn size(mut self, w: f32, h: f32) -> Self {
         self.bounds.w = w;
         self.bounds.h = h;
         self
     }
 
+    /// Set the width (pixels, percent or fill) and record its pixel value.
     pub fn width(mut self, w: impl Into<Length>) -> Self {
         let l = w.into();
         self.bounds.w = match l {
@@ -187,6 +248,7 @@ impl Style {
         self
     }
 
+    /// Set the height (pixels, percent or fill) and record its pixel value.
     pub fn height(mut self, h: impl Into<Length>) -> Self {
         let l = h.into();
         self.bounds.h = match l {
@@ -197,46 +259,55 @@ impl Style {
         self
     }
 
+    /// Minimum width.
     pub fn min_width(mut self, w: impl Into<Length>) -> Self {
         self.layout.min_width = w.into();
         self
     }
 
+    /// Minimum height.
     pub fn min_height(mut self, h: impl Into<Length>) -> Self {
         self.layout.min_height = h.into();
         self
     }
 
+    /// Maximum width.
     pub fn max_width(mut self, w: impl Into<Length>) -> Self {
         self.layout.max_width = w.into();
         self
     }
 
+    /// Maximum height.
     pub fn max_height(mut self, h: impl Into<Length>) -> Self {
         self.layout.max_height = h.into();
         self
     }
 
+    /// Per-side padding.
     pub fn padding(mut self, p: Edges) -> Self {
         self.layout.padding = p;
         self
     }
 
+    /// Uniform padding.
     pub fn padding_all(mut self, p: impl Into<Length>) -> Self {
         self.layout.padding = Edges::all(p);
         self
     }
 
+    /// Per-side margin.
     pub fn margin(mut self, m: Edges) -> Self {
         self.layout.margin = m;
         self
     }
 
+    /// Uniform margin.
     pub fn margin_all(mut self, m: impl Into<Length>) -> Self {
         self.layout.margin = Edges::all(m);
         self
     }
 
+    /// Set the row and column gap.
     pub fn gap(mut self, g: impl Into<Length>) -> Self {
         let val = g.into();
         self.layout.gap_row = val;
@@ -244,69 +315,83 @@ impl Style {
         self
     }
 
+    /// Alias for [`gap`](Style::gap).
     pub fn spacing(self, s: impl Into<Length>) -> Self {
         self.gap(s)
     }
 
+    /// Share of the parent's free main-axis space.
     pub fn flex_grow(mut self, g: f32) -> Self {
         self.layout.flex_grow = g;
         self
     }
 
+    /// Shrink factor when space is tight.
     pub fn flex_shrink(mut self, s: f32) -> Self {
         self.layout.flex_shrink = s;
         self
     }
 
+    /// Cross-axis alignment inside the parent.
     pub fn align_items(mut self, a: Align) -> Self {
         self.layout.align_items = Some(a);
         self
     }
 
+    /// Main-axis distribution of children.
     pub fn justify_content(mut self, j: Align) -> Self {
         self.layout.justify_content = Some(j);
         self
     }
 
+    /// Override the parent's cross-axis alignment for this node.
     pub fn align_self(mut self, a: Align) -> Self {
         self.layout.align_self = Some(a);
         self
     }
 
+    /// Replace the whole layout style.
     pub fn layout(mut self, l: LayoutStyle) -> Self {
         self.layout = l;
         self
     }
+    /// Select the native push-button style.
     pub fn button_style(mut self, s: ButtonStyle) -> Self {
         self.button_style = s;
         self
     }
 
+    /// Select the native check-box style.
     pub fn checkbox_style(mut self, s: CheckBoxStyle) -> Self {
         self.checkbox_style = s;
         self
     }
 
+    /// Select the native combo-box style.
     pub fn combobox_style(mut self, s: ComboBoxStyle) -> Self {
         self.combobox_style = s;
         self
     }
 
+    /// Select the date/time display format.
     pub fn datetime_format(mut self, f: DateTimeFormat) -> Self {
         self.datetime_format = f;
         self
     }
 
+    /// Select the edit content style.
     pub fn edit_style(mut self, s: EditStyle) -> Self {
         self.edit_style = s;
         self
     }
 
+    /// Set the edit text color.
     pub fn text_color(mut self, c: Color) -> Self {
         self.text_color = Some(c);
         self
     }
 
+    /// Set the edit background color.
     pub fn bg_color(mut self, c: Color) -> Self {
         self.bg_color = Some(c);
         self
