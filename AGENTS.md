@@ -19,7 +19,7 @@ internals private and export only concrete types.
 
 | Layer | File | Role |
 |---|---|---|
-| TEA loop | `program.rs` | `Program` trait (`:266`), `launch` (`:325`), message loop, `Cmd`/`Effect`, DPI/font helpers |
+| TEA loop | `program.rs` | `Program` trait, `launch`, message loop, `Cmd`/`Effect`, DPI/font helpers |
 | Declarative tree | `widget.rs` | `Widget<Msg>` enum (`:45`), builder structs, `KeyExt`, accessors |
 | Style | `style.rs` | `Style`, layout types, typed creation-style enums (`ButtonStyle`, `EditStyle`, …) |
 | Diff | `reconciler.rs` | `NodeTree::reconcile_with` (`:97`), `NodeInfo`, `NativeOps`/`Win32Ops` |
@@ -30,8 +30,11 @@ internals private and export only concrete types.
 
 Flow of a change: `wndproc` → `RuntimeHandle` thunk → `Runtime<Msg>::handle_*` → `Program::update`
 returns `Cmd<Msg>` (queued msgs + immediate effects) → render only when something changed.
+`Cmd::perform` runs its closure on a worker thread, which pushes the result into the runtime's
+`mpsc` channel and posts `WM_APP_PERFORM` (`runtime.rs`) to wake the loop; `launch` drains the
+channel with `Runtime::drain_perform_msgs` before each `update` pass.
 
-`Runtime::render` order is load-bearing (`runtime.rs:151`): `rebuild_menu` → `reconcile` →
+`Runtime::render` order is load-bearing (`runtime.rs`): `rebuild_menu` → `reconcile` →
 `apply_layout` → `build_action_map` → `sync_tooltips` → `prev_tree = clone`.
 
 Reconciliation facts you must preserve:
@@ -51,7 +54,7 @@ units; `apply_bounds_recursive`/`place` scale **edges** by the DPI factor and `S
 crates/elm-win32/src/        library: program, widget, style, layout, reconciler, runtime, wndproc, menu
 crates/elm-win32/src/widgets/ one file per native control + mod.rs dispatch tables
 examples/src/main.rs         `gallery` bin: full control catalog, the manual visual test
-examples/src/bin/*.rs        scroll_view, new_controls, keyed_list smoke scenarios
+examples/src/bin/*.rs        scroll_view, new_controls, keyed_list, perform smoke scenarios
 examples/build.rs            embeds PerMonitorV2 + Common-Controls v6 manifest into gallery binaries
 docs/spec-key.md             reference doc for key identity/reconciliation semantics
 .github/workflows/ci.yml     the only automation; Windows runner, four gates
@@ -77,6 +80,7 @@ cargo run --bin gallery                  # full catalog (920x680 window)
 cargo run -p gallery --bin scroll_view
 cargo run -p gallery --bin new_controls
 cargo run -p gallery --bin keyed_list
+cargo run -p gallery --bin perform
 cargo doc -p elm-win32 --no-deps --open
 ```
 
@@ -130,7 +134,7 @@ controls share boundaries.
 4. Register in `impl_key_ext!` (`widget.rs:421`) and `leaf_builder!` (`widget.rs:2541`) so `.key()` and style setters exist on the builder.
 5. New `widgets/foo.rs` with `create_foo_hwnd` (via `create_child`, `widgets/mod.rs:43`) and `update_foo_hwnd`; add to the `mod` list.
 6. Dispatch arms: `create_hwnd_inner` (`widgets/mod.rs:102`) and `update_controls!` (`widgets/mod.rs:286`).
-7. If it emits messages: a `WidgetAction` variant (`runtime.rs:24`), registration in `build_action_map_recursive` (`runtime.rs:350`), decoding in `handle_command`/`handle_notify`, and a `get_*` reader.
+7. If it emits messages: a `WidgetAction` variant, registration in `build_action_map_recursive`, decoding in `handle_command`/`handle_notify` (all in `runtime.rs`), and a `get_*` reader in the native module.
 8. Intrinsic default size in `default_widget_size` (`layout.rs:500`), then re-export from `lib.rs`.
 
 ## Important Files
@@ -159,7 +163,7 @@ controls share boundaries.
 
 ## Testing & QA
 
-- 36 `#[test]` functions + 4 doctests, all inline `#[cfg(test)] mod tests` at the bottom of the module under test. No `tests/` directory, no benches, no tests in `examples/`.
+- 38 `#[test]` functions + 5 doctests, all inline `#[cfg(test)] mod tests` at the bottom of the module under test. No `tests/` directory, no benches, no tests in `examples/`.
   - `layout.rs` — flex math, spacing/padding/nesting, fixed sizes not double-scaled at high DPI.
   - `program.rs` — `Cmd`/`Program` behavior and DPI helpers (`font_px`, `physical_size`).
   - `reconciler.rs` — fake `NativeOps` backend: reuse, reorder, insert/delete, recycled HWND values, type/style remounts, duplicate-key panic.
@@ -167,5 +171,5 @@ controls share boundaries.
   - `menu.rs` — preorder menu IDs (uses real USER32 menus, destroyed after the test).
 - Tests are headless but Windows-only: layout tests reach `measure_text` (a memory DC), not a visible window.
 - Style to copy: build a `Widget<Msg>` tree, call the engine/`NodeTree` directly, assert on observable outputs (`Rect`s, handle lists, `ops.destroyed`), and comment the arithmetic when asserting geometry.
-- **Nothing automated covers HWND creation, real rendering, focus/Tab order, native state sync, or DPI-change relayout.** Verify those by running the four gallery binaries and observing behaviour; a passing `cargo test` does not prove a UI change works.
+- **Nothing automated covers HWND creation, real rendering, focus/Tab order, native state sync, or DPI-change relayout.** Run the relevant gallery binaries and observe behaviour; a passing `cargo test` does not prove a UI change works.
 - For a change here, the minimal gate is the four CI commands above; a widget/UI change additionally needs a gallery smoke run.

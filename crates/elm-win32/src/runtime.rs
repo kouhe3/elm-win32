@@ -5,6 +5,7 @@ use crate::style::{CheckBoxStyle, KeyCombination, Rect};
 use crate::widget::{ToggleHandler, Widget};
 use crate::widgets;
 use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::{Receiver, Sender};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CreateSolidBrush, DeleteObject, HBRUSH, HFONT, HGDIOBJ, SetBkColor, SetTextColor,
@@ -20,6 +21,11 @@ impl From<HWND> for HwndKey {
         HwndKey(h.0 as isize)
     }
 }
+
+/// Private message a worker thread posts after queueing an `Effect::Perform`
+/// result, so a blocked `GetMessageW` wakes up to drain the channel. It
+/// carries no payload and falls through to `DefWindowProcW`.
+const WM_APP_PERFORM: u32 = WM_APP + 1;
 
 enum WidgetAction<Msg> {
     Click(Msg),
@@ -88,6 +94,8 @@ pub(crate) struct Runtime<Msg: Clone> {
     pub(crate) close_msg: Option<Msg>,
     pub(crate) timer_msgs: HashMap<usize, Msg>,
     pub(crate) exit_code: i32,
+    perform_tx: Sender<Msg>,
+    perform_rx: Receiver<Msg>,
     menu: Option<HMENU>,
     menu_actions: HashMap<u16, Msg>,
     tooltip: Option<HWND>,
@@ -105,6 +113,7 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
         prev_fg: HWND,
         close_msg: Option<Msg>,
     ) -> Self {
+        let (perform_tx, perform_rx) = std::sync::mpsc::channel();
         Self {
             node_tree: NodeTree::new(),
             root_hwnd,
@@ -120,6 +129,8 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
             close_msg,
             timer_msgs: HashMap::new(),
             exit_code: 0,
+            perform_tx,
+            perform_rx,
             menu: None,
             menu_actions: HashMap::new(),
             tooltip: None,
@@ -135,6 +146,41 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
                 let _ = KillTimer(Some(self.root_hwnd), id);
             }
             self.pending_msgs.push(msg);
+        }
+    }
+
+    /// Run `work` on a worker thread and deliver its message to the loop.
+    ///
+    /// The worker sends the result through the channel first and only then
+    /// posts `WM_APP_PERFORM`, so the wake-up can never arrive before the
+    /// message it refers to.
+    pub(crate) fn spawn_perform(&self, work: Box<dyn FnOnce() -> Msg + Send + 'static>)
+    where
+        Msg: Send + 'static,
+    {
+        let tx = self.perform_tx.clone();
+        let raw_hwnd = self.root_hwnd.0 as isize;
+        std::thread::Builder::new()
+            .name("elm-win32-perform".into())
+            .spawn(move || {
+                let msg = work();
+                if tx.send(msg).is_ok() {
+                    let hwnd = HWND(raw_hwnd as *mut _);
+                    let _ =
+                        unsafe { PostMessageW(Some(hwnd), WM_APP_PERFORM, WPARAM(0), LPARAM(0)) };
+                }
+            })
+            .expect("failed to spawn worker thread for Cmd::perform");
+    }
+
+    /// Move every message a worker thread has delivered into the queue the
+    /// message loop drains.
+    pub(crate) fn drain_perform_msgs(&mut self) {
+        loop {
+            match self.perform_rx.try_recv() {
+                Ok(msg) => self.pending_msgs.push(msg),
+                Err(_) => break,
+            }
         }
     }
 

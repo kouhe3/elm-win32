@@ -32,6 +32,12 @@ pub enum Effect<Msg> {
     SetTimer { id: usize, ms: u32, msg: Msg },
     /// Remove the timer previously installed with this `id`.
     KillTimer(usize),
+    /// Run a closure on a worker thread and deliver the message it returns.
+    ///
+    /// The message travels through the message loop, so it is processed like
+    /// any other input; results of concurrent commands may arrive in any
+    /// order. A panic inside the closure ends only the worker thread.
+    Perform(Box<dyn FnOnce() -> Msg + Send>),
 }
 
 /// The result of `init`/`update`: messages to feed back into the loop and
@@ -103,6 +109,52 @@ impl<Msg> Cmd<Msg> {
     /// Stop the timer started with `id`.
     pub fn kill_timer(id: usize) -> Self {
         Self::effect(Effect::KillTimer(id))
+    }
+
+    /// Run `work` on a background thread and feed the message it returns back
+    /// into [`Program::update`].
+    ///
+    /// This is how to do slow work — file I/O, network calls, long
+    /// computations — without blocking the message loop. The message is
+    /// queued like any control event, so `update` still runs on the UI thread
+    /// and the model never needs synchronization.
+    ///
+    /// ```no_run
+    /// # use elm_win32::{Cmd, Label, Program, Widget, WindowConfig};
+    /// # #[derive(Clone)]
+    /// # enum Msg { Loaded(String) }
+    /// # struct App;
+    /// # impl Program for App {
+    /// #     type Model = String;
+    /// #     type Msg = Msg;
+    /// #     fn init(&self) -> (Self::Model, Cmd<Self::Msg>) {
+    /// #         (
+    /// #             "loading".to_string(),
+    /// #             Cmd::perform(|| Msg::Loaded("done".to_string())),
+    /// #         )
+    /// #     }
+    /// #     fn update(&self, msg: Self::Msg, model: &mut Self::Model) -> Cmd<Self::Msg> {
+    /// #         if let Msg::Loaded(text) = msg {
+    /// #             *model = text;
+    /// #         }
+    /// #         Cmd::none()
+    /// #     }
+    /// #     fn view(&self, model: &Self::Model) -> Widget<Self::Msg> {
+    /// #         Label::new(model).into()
+    /// #     }
+    /// # }
+    /// # fn main() {
+    /// #     App.run(WindowConfig::new("App", 320.0, 200.0));
+    /// # }
+    /// ```
+    ///
+    /// `Msg` must be `Send` because the result crosses a thread boundary.
+    pub fn perform<F>(work: F) -> Self
+    where
+        F: FnOnce() -> Msg + Send + 'static,
+        Msg: Send + 'static,
+    {
+        Self::effect(Effect::Perform(Box::new(work)))
     }
 
     /// Split the command into its messages and effects.
@@ -267,7 +319,11 @@ pub trait Program: Sized {
     /// Application state owned by the runtime.
     type Model;
     /// Message type produced by controls and effects.
-    type Msg: Clone + 'static;
+    ///
+    /// `Send` is required so [`Cmd::perform`] can deliver results from worker
+    /// threads; `Clone` lets the runtime keep a message for deferred use
+    /// (timers, close requests).
+    type Msg: Clone + Send + 'static;
 
     /// Build the initial model and any startup command.
     fn init(&self) -> (Self::Model, Cmd<Self::Msg>);
@@ -468,6 +524,10 @@ fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
             }
         }
 
+        // Worker threads hand their messages over through a channel and wake
+        // the loop with WM_APP_PERFORM; take them before running `update`.
+        runtime.drain_perform_msgs();
+
         // Process pending messages
         let pending: Vec<P::Msg> = mem::take(&mut runtime.pending_msgs);
         let had_pending = !pending.is_empty();
@@ -512,7 +572,11 @@ fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
     exit_code
 }
 
-fn apply_effect<Msg: Clone>(effect: Effect<Msg>, hwnd: HWND, runtime: &mut Runtime<Msg>) -> bool {
+fn apply_effect<Msg: Clone + Send + 'static>(
+    effect: Effect<Msg>,
+    hwnd: HWND,
+    runtime: &mut Runtime<Msg>,
+) -> bool {
     match effect {
         Effect::SetTopmost(topmost) => {
             unsafe {
@@ -571,6 +635,10 @@ fn apply_effect<Msg: Clone>(effect: Effect<Msg>, hwnd: HWND, runtime: &mut Runti
                 let _ = KillTimer(Some(hwnd), id);
             }
             runtime.timer_msgs.remove(&id);
+            false
+        }
+        Effect::Perform(work) => {
+            runtime.spawn_perform(work);
             false
         }
     }
@@ -632,6 +700,44 @@ mod tests {
         let cmd = app.update(Msg::Click, &mut model);
         assert_eq!(model.count, 1);
         assert!(cmd.into_vec().is_empty());
+    }
+
+    #[test]
+    fn test_cmd_perform_queues_one_effect() {
+        let cmd: Cmd<Msg> = Cmd::perform(|| Msg::Click);
+        let (msgs, effects) = cmd.into_parts();
+        assert!(msgs.is_empty());
+        assert_eq!(effects.len(), 1);
+        assert!(matches!(effects[0], Effect::Perform(_)));
+    }
+
+    #[test]
+    fn test_perform_delivers_from_worker_thread() {
+        #[derive(Debug, Clone, PartialEq)]
+        struct WorkerMsg(std::thread::ThreadId);
+
+        let hwnd = HWND::default();
+        let mut runtime = Runtime::<WorkerMsg>::new(hwnd, (500.0, 500.0), 1.0, None, hwnd, None);
+        let ui_thread = std::thread::current().id();
+        let cmd: Cmd<WorkerMsg> = Cmd::perform(move || WorkerMsg(std::thread::current().id()));
+        let (msgs, effects) = cmd.into_parts();
+        assert!(msgs.is_empty());
+        for effect in effects {
+            let _ = apply_effect(effect, hwnd, &mut runtime);
+        }
+
+        // No real window exists in unit tests, so the worker's wake-up
+        // lands on a null HWND; poll the channel exactly the way the message
+        // loop drains it.
+        for _ in 0..400 {
+            runtime.drain_perform_msgs();
+            if !runtime.pending_msgs.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(runtime.pending_msgs.len(), 1);
+        assert_ne!(runtime.pending_msgs[0].0, ui_thread);
     }
 
     #[test]
