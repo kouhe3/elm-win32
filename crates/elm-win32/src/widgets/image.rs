@@ -1,7 +1,7 @@
 use crate::widget::Widget;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
+use crate::widgets::create_child;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Gdi::HBITMAP;
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
@@ -40,23 +40,7 @@ fn set_image(hwnd: HWND, path: &str) {
 }
 
 pub(crate) fn create_image_hwnd(parent: HWND, path: &str, image_style: u32) -> Result<HWND> {
-    let hinstance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
-    let hwnd = unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            w!("STATIC"),
-            w!(""),
-            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | SS_BITMAP | image_style),
-            0,
-            0,
-            120,
-            120,
-            Some(parent),
-            None,
-            Some(hinstance),
-            None,
-        )?
-    };
+    let hwnd = create_child(parent, w!("STATIC"), "", SS_BITMAP | image_style, 120, 120)?;
 
     set_image(hwnd, path);
     Ok(hwnd)

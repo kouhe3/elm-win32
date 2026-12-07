@@ -1,8 +1,9 @@
 use crate::widget::Widget;
+use crate::widgets::create_child;
 use crate::widgets::edit;
 use std::sync::LazyLock;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
-use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::LibraryLoader::LoadLibraryW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
@@ -25,11 +26,7 @@ pub(crate) fn create_richedit_hwnd(parent: HWND, text: &str, readonly: bool) -> 
         ));
     }
 
-    let hinstance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
-    let text_h = HSTRING::from(text);
-    let mut style = WS_CHILD.0
-        | WS_VISIBLE.0
-        | WS_TABSTOP.0
+    let mut style = WS_TABSTOP.0
         | WS_BORDER.0
         | 0x0004 // ES_MULTILINE
         | 0x1000 // ES_WANTRETURN
@@ -39,22 +36,7 @@ pub(crate) fn create_richedit_hwnd(parent: HWND, text: &str, readonly: bool) -> 
         style |= 0x0800; // ES_READONLY
     }
 
-    let hwnd = unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            MSFTEDIT_CLASS,
-            &text_h,
-            WINDOW_STYLE(style),
-            0,
-            0,
-            240,
-            80,
-            Some(parent),
-            None,
-            Some(hinstance),
-            None,
-        )
-    }?;
+    let hwnd = create_child(parent, MSFTEDIT_CLASS, text, style, 240, 80)?;
 
     unsafe {
         SendMessageW(

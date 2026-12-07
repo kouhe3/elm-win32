@@ -1,6 +1,6 @@
 use crate::widget::Widget;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use crate::widgets::create_child;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Controls::{SB_SETTEXTW, STATUSCLASSNAMEW};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
@@ -18,24 +18,7 @@ fn set_text(hwnd: HWND, text: &str) {
 }
 
 pub(crate) fn create_statusbar_hwnd(parent: HWND, text: &str, status_style: u32) -> Result<HWND> {
-    let hinstance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
-    let text_h = HSTRING::from(text);
-    let hwnd = unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            STATUSCLASSNAMEW,
-            &text_h,
-            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | status_style),
-            0,
-            0,
-            300,
-            24,
-            Some(parent),
-            None,
-            Some(hinstance),
-            None,
-        )?
-    };
+    let hwnd = create_child(parent, STATUSCLASSNAMEW, text, status_style, 300, 24)?;
 
     set_text(hwnd, text);
     Ok(hwnd)

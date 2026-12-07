@@ -1,12 +1,11 @@
 use crate::widget::Widget;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use crate::widgets::create_child;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
 const LBS_NOTIFY: u32 = 1;
-const LISTBOX_STYLE: u32 =
-    WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | WS_BORDER.0 | WS_VSCROLL.0 | LBS_NOTIFY;
+const LISTBOX_STYLE: u32 = WS_TABSTOP.0 | WS_BORDER.0 | WS_VSCROLL.0 | LBS_NOTIFY;
 
 fn add_items(hwnd: HWND, items: &[String]) {
     for item in items {
@@ -27,23 +26,7 @@ pub(crate) fn create_listbox_hwnd(
     items: &[String],
     selected: Option<usize>,
 ) -> Result<HWND> {
-    let hinstance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
-    let hwnd = unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            w!("LISTBOX"),
-            w!(""),
-            WINDOW_STYLE(LISTBOX_STYLE),
-            0,
-            0,
-            100,
-            100,
-            Some(parent),
-            None,
-            Some(hinstance),
-            None,
-        )?
-    };
+    let hwnd = create_child(parent, w!("LISTBOX"), "", LISTBOX_STYLE, 100, 100)?;
 
     add_items(hwnd, items);
     if let Some(idx) = selected {

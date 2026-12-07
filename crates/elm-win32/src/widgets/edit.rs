@@ -1,32 +1,15 @@
 use crate::widget::Widget;
-use windows::Win32::Foundation::{HINSTANCE, HWND};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use crate::widgets::create_child;
+use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
 pub(crate) fn create_edit_hwnd(parent: HWND, text: &str, edit_style: u32) -> Result<HWND> {
-    let hinstance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
-    let text_h = HSTRING::from(text);
-    let mut ws = WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | WS_BORDER.0 | edit_style);
+    let mut style = WS_TABSTOP.0 | WS_BORDER.0 | edit_style;
     if edit_style & 0x0004 != 0 {
-        ws = WINDOW_STYLE(ws.0 | WS_VSCROLL.0 | ES_WANTRETURN as u32 | ES_AUTOVSCROLL as u32);
+        style |= WS_VSCROLL.0 | ES_WANTRETURN as u32 | ES_AUTOVSCROLL as u32;
     }
-    unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            w!("EDIT"),
-            &text_h,
-            ws,
-            0,
-            0,
-            100,
-            24,
-            Some(parent),
-            None,
-            Some(hinstance),
-            None,
-        )
-    }
+    create_child(parent, w!("EDIT"), text, style, 100, 24)
 }
 
 pub(crate) fn get_edit_text(hwnd: HWND) -> String {

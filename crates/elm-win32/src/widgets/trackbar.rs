@@ -1,6 +1,6 @@
 use crate::widget::Widget;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use crate::widgets::create_child;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Controls::{
     TBM_CLEARSEL, TBM_SETPAGESIZE, TBM_SETPOS, TBM_SETRANGE, TBM_SETSEL, TRACKBAR_CLASSW,
 };
@@ -26,23 +26,14 @@ pub(crate) fn create_trackbar_hwnd(
     selection: Option<(i32, i32)>,
     trackbar_style: u32,
 ) -> Result<HWND> {
-    let hinstance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
-    let hwnd = unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            TRACKBAR_CLASSW,
-            w!("Trackbar Control"),
-            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | trackbar_style),
-            0,
-            0,
-            200,
-            30,
-            Some(parent),
-            None,
-            Some(hinstance),
-            None,
-        )?
-    };
+    let hwnd = create_child(
+        parent,
+        TRACKBAR_CLASSW,
+        "Trackbar Control",
+        WS_TABSTOP.0 | trackbar_style,
+        200,
+        30,
+    )?;
 
     unsafe {
         SendMessageW(

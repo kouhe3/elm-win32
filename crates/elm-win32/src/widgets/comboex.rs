@@ -1,6 +1,6 @@
 use crate::widget::Widget;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use crate::widgets::create_child;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
@@ -36,25 +36,14 @@ pub(crate) fn create_comboex_hwnd(
     items: &[String],
     selected: Option<usize>,
 ) -> Result<HWND> {
-    let hinstance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
-    let hwnd = unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            WC_COMBOBOXEXW,
-            w!(""),
-            WINDOW_STYLE(
-                WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | WS_VSCROLL.0 | 0x0003u32, /* CBS_DROPDOWNLIST */
-            ),
-            0,
-            0,
-            200,
-            200,
-            Some(parent),
-            None,
-            Some(hinstance),
-            None,
-        )?
-    };
+    let hwnd = create_child(
+        parent,
+        WC_COMBOBOXEXW,
+        "",
+        WS_TABSTOP.0 | WS_VSCROLL.0 | 0x0003, /* CBS_DROPDOWNLIST */
+        200,
+        200,
+    )?;
 
     add_items(hwnd, items);
 

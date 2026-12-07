@@ -1,6 +1,6 @@
 use crate::widget::Widget;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use crate::widgets::create_child;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Controls::{UDM_SETPOS32, UDM_SETRANGE32, UPDOWN_CLASSW};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
@@ -34,23 +34,14 @@ pub(crate) fn create_updown_hwnd(
     position: i32,
     updown_style: u32,
 ) -> Result<HWND> {
-    let hinstance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
-    let hwnd = unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            UPDOWN_CLASSW,
-            w!(""),
-            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | updown_style),
-            0,
-            0,
-            20,
-            40,
-            Some(parent),
-            None,
-            Some(hinstance),
-            None,
-        )?
-    };
+    let hwnd = create_child(
+        parent,
+        UPDOWN_CLASSW,
+        "",
+        WS_TABSTOP.0 | updown_style,
+        20,
+        40,
+    )?;
 
     set_range(hwnd, min, max);
     set_position(hwnd, position);

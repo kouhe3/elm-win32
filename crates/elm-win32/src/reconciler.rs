@@ -34,7 +34,7 @@ struct Win32Ops;
 
 impl NativeOps for Win32Ops {
     fn create<Msg>(&mut self, parent: HWND, widget: &Widget<Msg>) -> HWND {
-        widgets::create_hwnd(parent, widget).expect("failed to create HWND")
+        widgets::create_hwnd(parent, widget)
     }
 
     fn update<Msg>(&mut self, hwnd: HWND, old: &Widget<Msg>, new: &Widget<Msg>) {

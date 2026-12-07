@@ -1,6 +1,6 @@
 use crate::widget::{TreeNode, Widget};
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use crate::widgets::create_child;
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
@@ -119,32 +119,19 @@ pub(crate) fn create_treeview_hwnd(
     selected: Option<usize>,
     treeview_style: u32,
 ) -> Result<HWND> {
-    let hinstance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
-    let hwnd = unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            WC_TREEVIEWW,
-            w!(""),
-            WINDOW_STYLE(
-                WS_CHILD.0
-                    | WS_VISIBLE.0
-                    | WS_TABSTOP.0
-                    | TVS_HASBUTTONS
-                    | TVS_HASLINES
-                    | TVS_LINESATROOT
-                    | TVS_SHOWSELALWAYS
-                    | treeview_style,
-            ),
-            0,
-            0,
-            240,
-            200,
-            Some(parent),
-            None,
-            Some(hinstance),
-            None,
-        )?
-    };
+    let hwnd = create_child(
+        parent,
+        WC_TREEVIEWW,
+        "",
+        WS_TABSTOP.0
+            | TVS_HASBUTTONS
+            | TVS_HASLINES
+            | TVS_LINESATROOT
+            | TVS_SHOWSELALWAYS
+            | treeview_style,
+        240,
+        200,
+    )?;
 
     let mut index = 0usize;
     for node in nodes {

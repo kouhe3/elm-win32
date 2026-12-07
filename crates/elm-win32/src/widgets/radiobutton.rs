@@ -1,10 +1,10 @@
 use crate::widget::Widget;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use crate::widgets::create_child;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
-const BASE_STYLE: u32 = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | 0x0009; // BS_AUTORADIOBUTTON
+const BASE_STYLE: u32 = WS_TABSTOP.0 | 0x0009; // BS_AUTORADIOBUTTON
 const GROUP_STYLE: u32 = 0x20000; // WS_GROUP
 
 pub(crate) fn create_radiobutton_hwnd(
@@ -17,24 +17,7 @@ pub(crate) fn create_radiobutton_hwnd(
     if group {
         style |= GROUP_STYLE;
     }
-    let hinstance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
-    let text_h = HSTRING::from(text);
-    let hwnd = unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            w!("BUTTON"),
-            &text_h,
-            WINDOW_STYLE(style),
-            0,
-            0,
-            100,
-            24,
-            Some(parent),
-            None,
-            Some(hinstance),
-            None,
-        )?
-    };
+    let hwnd = create_child(parent, w!("BUTTON"), text, style, 100, 24)?;
     unsafe {
         SendMessageW(
             hwnd,

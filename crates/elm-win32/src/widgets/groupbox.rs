@@ -1,30 +1,13 @@
 use crate::widget::Widget;
-use windows::Win32::Foundation::{HINSTANCE, HWND};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use crate::widgets::create_child;
+use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
-const GROUPBOX_STYLE: u32 = WS_CHILD.0 | WS_VISIBLE.0 | 0x0007; // BS_GROUPBOX
+const GROUPBOX_STYLE: u32 = 0x0007; // BS_GROUPBOX
 
 pub(crate) fn create_groupbox_hwnd(parent: HWND, text: &str) -> Result<HWND> {
-    let hinstance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
-    let text_h = HSTRING::from(text);
-    unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            w!("BUTTON"),
-            &text_h,
-            WINDOW_STYLE(GROUPBOX_STYLE),
-            0,
-            0,
-            100,
-            80,
-            Some(parent),
-            None,
-            Some(hinstance),
-            None,
-        )
-    }
+    create_child(parent, w!("BUTTON"), text, GROUPBOX_STYLE, 100, 80)
 }
 
 pub(crate) fn update_groupbox_hwnd<Msg>(hwnd: HWND, old: &Widget<Msg>, new: &Widget<Msg>) {

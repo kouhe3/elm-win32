@@ -1,6 +1,6 @@
 use crate::widget::Widget;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use crate::widgets::create_child;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
@@ -30,23 +30,14 @@ pub(crate) fn create_tabcontrol_hwnd(
     selected: Option<usize>,
     style_flags: u32,
 ) -> Result<HWND> {
-    let hinstance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
-    let hwnd = unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            WC_TABCONTROLW,
-            w!(""),
-            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | style_flags),
-            0,
-            0,
-            300,
-            200,
-            Some(parent),
-            None,
-            Some(hinstance),
-            None,
-        )?
-    };
+    let hwnd = create_child(
+        parent,
+        WC_TABCONTROLW,
+        "",
+        WS_TABSTOP.0 | style_flags,
+        300,
+        200,
+    )?;
 
     for (index, text) in tabs.iter().enumerate() {
         insert_tab(hwnd, index, text);

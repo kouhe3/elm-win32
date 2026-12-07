@@ -1,6 +1,6 @@
 use crate::widget::Widget;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use crate::widgets::create_child;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
@@ -37,25 +37,16 @@ pub(crate) fn create_scrollbar_hwnd(
     position: i32,
     scroll_style: u32,
 ) -> Result<HWND> {
-    let hinstance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
     let orientation = if vertical { SBS_VERT } else { SBS_HORZ } as u32;
     let (width, height) = if vertical { (17, 200) } else { (200, 17) };
-    let hwnd = unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            w!("SCROLLBAR"),
-            w!(""),
-            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | orientation | scroll_style),
-            0,
-            0,
-            width,
-            height,
-            Some(parent),
-            None,
-            Some(hinstance),
-            None,
-        )?
-    };
+    let hwnd = create_child(
+        parent,
+        w!("SCROLLBAR"),
+        "",
+        WS_TABSTOP.0 | orientation | scroll_style,
+        width,
+        height,
+    )?;
 
     set_range(hwnd, min, max);
     set_position(hwnd, position);

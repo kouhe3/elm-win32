@@ -1,6 +1,6 @@
 use crate::widget::Widget;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use crate::widgets::create_child;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
@@ -31,24 +31,8 @@ pub(crate) fn create_header_hwnd(
     columns: &[(String, f32)],
     style_flags: u32,
 ) -> Result<HWND> {
-    let hinstance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
     let default_ccs = (CCS_NORESIZE | CCS_NOPARENTALIGN | CCS_NODIVIDER) as u32;
-    let hwnd = unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
-            WC_HEADER,
-            w!(""),
-            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | default_ccs | style_flags),
-            0,
-            0,
-            300,
-            24,
-            Some(parent),
-            None,
-            Some(hinstance),
-            None,
-        )?
-    };
+    let hwnd = create_child(parent, WC_HEADER, "", default_ccs | style_flags, 300, 24)?;
 
     for (index, (text, width)) in columns.iter().enumerate() {
         insert_column(hwnd, index, text, *width);

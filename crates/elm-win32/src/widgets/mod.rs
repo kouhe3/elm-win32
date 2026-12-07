@@ -2,7 +2,6 @@ pub mod button;
 pub mod checkbox;
 pub mod combobox;
 pub mod comboex;
-pub mod container;
 pub mod datetime;
 pub mod edit;
 pub mod groupbox;
@@ -23,11 +22,58 @@ pub mod treeview;
 pub mod updown;
 
 use crate::widget::Widget;
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HINSTANCE, HWND};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
-use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOW, ShowWindow};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, SW_HIDE, SW_SHOW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD,
+    WS_VISIBLE,
+};
+use windows::core::{HSTRING, PCWSTR};
 
-pub(crate) fn create_hwnd<Msg>(
+/// Create one child control. `style` carries the control-specific flags;
+/// `WS_CHILD | WS_VISIBLE` are added here so every native control starts in
+/// the same state. The initial size is a placeholder — the layout engine
+/// assigns the real rectangle after creation.
+pub(crate) fn create_child(
+    parent: HWND,
+    class: PCWSTR,
+    text: &str,
+    style: u32,
+    width: i32,
+    height: i32,
+) -> windows::core::Result<HWND> {
+    let hinstance = HINSTANCE(unsafe { GetModuleHandleW(None)?.0 });
+    let text = HSTRING::from(text);
+    unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            class,
+            &text,
+            WINDOW_STYLE(style | WS_CHILD.0 | WS_VISIBLE.0),
+            0,
+            0,
+            width,
+            height,
+            Some(parent),
+            None,
+            Some(hinstance),
+            None,
+        )
+    }
+}
+
+/// Create the native control behind `widget`.
+///
+/// Creation failures are fatal in this framework: the reconciler runs inside
+/// `WM_*` handlers, where a missing control has no recovery path, so the
+/// error is reported as one panic at this single boundary.
+pub(crate) fn create_hwnd<Msg>(parent: HWND, widget: &Widget<Msg>) -> HWND {
+    create_hwnd_inner(parent, widget)
+        .unwrap_or_else(|error| panic!("failed to create native control: {error}"))
+}
+
+fn create_hwnd_inner<Msg>(
     parent: HWND,
     widget: &Widget<Msg>,
 ) -> Result<HWND, Box<dyn std::error::Error>> {
@@ -175,6 +221,20 @@ pub(crate) fn create_hwnd<Msg>(
     Ok(hwnd)
 }
 
+/// Dispatch an in-place update to the control module that owns the variant.
+macro_rules! update_controls {
+    ($hwnd:ident, $old:ident, $new:ident; $($variant:ident => $module:ident :: $update:ident),* $(,)?) => {
+        match ($old, $new) {
+            $(
+                (Widget::$variant { .. }, Widget::$variant { .. }) => {
+                    $module::$update($hwnd, $old, $new);
+                }
+            )*
+            _ => {}
+        }
+    };
+}
+
 pub(crate) fn update_hwnd<Msg>(hwnd: HWND, old: &Widget<Msg>, new: &Widget<Msg>) {
     let old = old.without_key();
     let new = new.without_key();
@@ -188,73 +248,31 @@ pub(crate) fn update_hwnd<Msg>(hwnd: HWND, old: &Widget<Msg>, new: &Widget<Msg>)
             let _ = ShowWindow(hwnd, if new.is_visible() { SW_SHOW } else { SW_HIDE });
         }
     }
-    match (old, new) {
-        (Widget::Button { .. }, Widget::Button { .. }) => {
-            button::update_button_hwnd(hwnd, old, new);
-        }
-        (Widget::Label { .. }, Widget::Label { .. }) => {
-            label::update_label_hwnd(hwnd, old, new);
-        }
-        (Widget::TextEdit { .. }, Widget::TextEdit { .. }) => {
-            edit::update_edit_hwnd(hwnd, old, new);
-        }
-        (Widget::ListBox { .. }, Widget::ListBox { .. }) => {
-            listbox::update_listbox_hwnd(hwnd, old, new);
-        }
-        (Widget::ComboBox { .. }, Widget::ComboBox { .. }) => {
-            combobox::update_combobox_hwnd(hwnd, old, new);
-        }
-        (Widget::ComboBoxEx { .. }, Widget::ComboBoxEx { .. }) => {
-            comboex::update_comboex_hwnd(hwnd, old, new);
-        }
-        (Widget::DateTime { .. }, Widget::DateTime { .. }) => {
-            datetime::update_datetime_hwnd(hwnd, old, new);
-        }
-        (Widget::CheckBox { .. }, Widget::CheckBox { .. }) => {
-            checkbox::update_checkbox_hwnd(hwnd, old, new);
-        }
-        (Widget::RadioButton { .. }, Widget::RadioButton { .. }) => {
-            radiobutton::update_radiobutton_hwnd(hwnd, old, new);
-        }
-        (Widget::GroupBox { .. }, Widget::GroupBox { .. }) => {
-            groupbox::update_groupbox_hwnd(hwnd, old, new);
-        }
-        (Widget::Header { .. }, Widget::Header { .. }) => {
-            header::update_header_hwnd(hwnd, old, new);
-        }
-        (Widget::TabControl { .. }, Widget::TabControl { .. }) => {
-            tabcontrol::update_tabcontrol_hwnd(hwnd, old, new);
-        }
-        (Widget::Toolbar { .. }, Widget::Toolbar { .. }) => {
-            toolbar::update_toolbar_hwnd(hwnd, old, new);
-        }
-        (Widget::Trackbar { .. }, Widget::Trackbar { .. }) => {
-            trackbar::update_trackbar_hwnd(hwnd, old, new);
-        }
-        (Widget::ProgressBar { .. }, Widget::ProgressBar { .. }) => {
-            progress::update_progress_hwnd(hwnd, old, new);
-        }
-        (Widget::StatusBar { .. }, Widget::StatusBar { .. }) => {
-            statusbar::update_statusbar_hwnd(hwnd, old, new);
-        }
-        (Widget::ScrollBar { .. }, Widget::ScrollBar { .. }) => {
-            scrollbar::update_scrollbar_hwnd(hwnd, old, new);
-        }
-        (Widget::UpDown { .. }, Widget::UpDown { .. }) => {
-            updown::update_updown_hwnd(hwnd, old, new);
-        }
-        (Widget::ListView { .. }, Widget::ListView { .. }) => {
-            listview::update_listview_hwnd(hwnd, old, new);
-        }
-        (Widget::TreeView { .. }, Widget::TreeView { .. }) => {
-            treeview::update_treeview_hwnd(hwnd, old, new);
-        }
-        (Widget::RichEdit { .. }, Widget::RichEdit { .. }) => {
-            richedit::update_richedit_hwnd(hwnd, old, new);
-        }
-        (Widget::Image { .. }, Widget::Image { .. }) => {
-            image::update_image_hwnd(hwnd, old, new);
-        }
-        _ => {}
-    }
+    update_controls!(
+        hwnd,
+        old,
+        new;
+        Button => button::update_button_hwnd,
+        Label => label::update_label_hwnd,
+        TextEdit => edit::update_edit_hwnd,
+        ListBox => listbox::update_listbox_hwnd,
+        ComboBox => combobox::update_combobox_hwnd,
+        ComboBoxEx => comboex::update_comboex_hwnd,
+        DateTime => datetime::update_datetime_hwnd,
+        CheckBox => checkbox::update_checkbox_hwnd,
+        RadioButton => radiobutton::update_radiobutton_hwnd,
+        GroupBox => groupbox::update_groupbox_hwnd,
+        Header => header::update_header_hwnd,
+        TabControl => tabcontrol::update_tabcontrol_hwnd,
+        Toolbar => toolbar::update_toolbar_hwnd,
+        Trackbar => trackbar::update_trackbar_hwnd,
+        ProgressBar => progress::update_progress_hwnd,
+        StatusBar => statusbar::update_statusbar_hwnd,
+        ScrollBar => scrollbar::update_scrollbar_hwnd,
+        UpDown => updown::update_updown_hwnd,
+        ListView => listview::update_listview_hwnd,
+        TreeView => treeview::update_treeview_hwnd,
+        RichEdit => richedit::update_richedit_hwnd,
+        Image => image::update_image_hwnd,
+    );
 }
