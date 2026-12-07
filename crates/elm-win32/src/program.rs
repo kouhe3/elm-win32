@@ -703,41 +703,52 @@ mod tests {
     }
 
     #[test]
-    fn test_cmd_perform_queues_one_effect() {
-        let cmd: Cmd<Msg> = Cmd::perform(|| Msg::Click);
-        let (msgs, effects) = cmd.into_parts();
-        assert!(msgs.is_empty());
-        assert_eq!(effects.len(), 1);
-        assert!(matches!(effects[0], Effect::Perform(_)));
-    }
+    fn test_perform_wakes_native_message_queue() {
+        use std::time::{Duration, Instant};
 
-    #[test]
-    fn test_perform_delivers_from_worker_thread() {
-        #[derive(Debug, Clone, PartialEq)]
-        struct WorkerMsg(std::thread::ThreadId);
-
-        let hwnd = HWND::default();
-        let mut runtime = Runtime::<WorkerMsg>::new(hwnd, (500.0, 500.0), 1.0, None, hwnd, None);
+        // A message-only window has a real HWND and queue without taking
+        // foreground focus or requiring a user to interact with the desktop.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                w!(""),
+                WINDOW_STYLE::default(),
+                0,
+                0,
+                0,
+                0,
+                Some(HWND_MESSAGE),
+                None,
+                None,
+                None,
+            )
+        }
+        .expect("create message-only test window");
+        let mut runtime = Runtime::new(hwnd, (0.0, 0.0), 1.0, None, HWND::default(), None);
         let ui_thread = std::thread::current().id();
-        let cmd: Cmd<WorkerMsg> = Cmd::perform(move || WorkerMsg(std::thread::current().id()));
-        let (msgs, effects) = cmd.into_parts();
-        assert!(msgs.is_empty());
+        let (_, effects) = Cmd::perform(|| std::thread::current().id()).into_parts();
         for effect in effects {
             let _ = apply_effect(effect, hwnd, &mut runtime);
         }
 
-        // No real window exists in unit tests, so the worker's wake-up
-        // lands on a null HWND; poll the channel exactly the way the message
-        // loop drains it.
-        for _ in 0..400 {
-            runtime.drain_perform_msgs();
-            if !runtime.pending_msgs.is_empty() {
-                break;
+        let mut wake = MSG::default();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let woke = loop {
+            if unsafe { PeekMessageW(&mut wake, Some(hwnd), WM_APP, 0xBFFF, PM_REMOVE) }.as_bool() {
+                break true;
             }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+            if Instant::now() >= deadline {
+                break false;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        runtime.drain_perform_msgs();
+        unsafe { DestroyWindow(hwnd) }.expect("destroy message-only test window");
+
+        assert!(woke, "background result did not wake the Win32 queue");
         assert_eq!(runtime.pending_msgs.len(), 1);
-        assert_ne!(runtime.pending_msgs[0].0, ui_thread);
+        assert_ne!(runtime.pending_msgs[0], ui_thread);
     }
 
     #[test]

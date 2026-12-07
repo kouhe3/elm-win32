@@ -163,13 +163,13 @@ controls share boundaries.
 
 ## Testing & QA
 
-- 38 `#[test]` functions + 5 doctests, all inline `#[cfg(test)] mod tests` at the bottom of the module under test. No `tests/` directory, no benches, no tests in `examples/`.
+- Unit tests live in inline `#[cfg(test)] mod tests`; doctests live in public API docs. No `tests/` directory, benches, or tests in `examples/`.
   - `layout.rs` — flex math, spacing/padding/nesting, fixed sizes not double-scaled at high DPI.
-  - `program.rs` — `Cmd`/`Program` behavior and DPI helpers (`font_px`, `physical_size`).
+  - `program.rs` — `Cmd`/`Program` behavior, worker wake-up through a real message-only HWND, and DPI helpers (`font_px`, `physical_size`).
   - `reconciler.rs` — fake `NativeOps` backend: reuse, reorder, insert/delete, recycled HWND values, type/style remounts, duplicate-key panic.
   - `widget.rs` — builders, key transparency, style equality, enabled/visible defaults.
   - `menu.rs` — preorder menu IDs (uses real USER32 menus, destroyed after the test).
 - Tests are headless but Windows-only: layout tests reach `measure_text` (a memory DC), not a visible window.
 - Style to copy: build a `Widget<Msg>` tree, call the engine/`NodeTree` directly, assert on observable outputs (`Rect`s, handle lists, `ops.destroyed`), and comment the arithmetic when asserting geometry.
-- **Nothing automated covers HWND creation, real rendering, focus/Tab order, native state sync, or DPI-change relayout.** Run the relevant gallery binaries and observe behaviour; a passing `cargo test` does not prove a UI change works.
+- **Visible control creation, rendering, focus/Tab order, native state sync, and DPI-change relayout still need manual verification.** Run the relevant gallery binaries and observe their behavior.
 - For a change here, the minimal gate is the four CI commands above; a widget/UI change additionally needs a gallery smoke run.
