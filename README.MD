@@ -115,7 +115,9 @@ cargo run -p gallery --bin perform
 
 ## 文档
 
-`Cmd::open_file(title, &[("文本文件", "*.txt;*.log")], Msg::Picked)` 打开单选文件对话框。结果为 `Ok(Some(path))`（选中）、`Ok(None)`（取消）或 `Err(code)`（Win32 对话框错误）。运行 `cargo run -p gallery --bin open_file`，按 Ctrl+O 打开 UTF-8 文本；读取在后台进行，取消或读取失败保留原内容。
+`Cmd::open_file(title, &[("文本文件", "*.txt;*.log")], Msg::Picked)` 打开单选文件对话框。结果为 `Ok(Some(path))`（选中）、`Ok(None)`（取消）或 `Err(code)`（Win32 对话框错误）。`Cmd::save_file` 使用相同签名，选择保存路径并在覆盖前确认，不负责写文件。
+
+运行 `cargo run -p gallery --bin open_file` 体验 UTF-8 文本编辑器：Ctrl+O 打开、Ctrl+S 保存、Ctrl+Shift+S 另存为。读写在后台进行；取消或失败时保留编辑内容，打开其他文件或关闭窗口前会确认是否放弃未保存的修改。编辑器保存时统一换行：源文件含 CRLF 时使用 CRLF，否则使用 LF。
 
 `Cmd::confirm(title, text, Msg::Confirmed)` 打开当前窗口的原生确认框。确定返回 `true`，取消、Esc 和关闭按钮返回 `false`。运行 `cargo run -p gallery --bin confirm` 体验关闭前确认。
 

@@ -22,7 +22,25 @@ pub(crate) fn encode_filters(filters: &[(&str, &str)]) -> Vec<u16> {
 }
 
 pub(crate) fn open_file(owner: HWND, title: &str, filters: &[u16]) -> Result<Option<PathBuf>, u32> {
-    select_file(owner, title, filters, &mut vec![0; 32_768], PCWSTR::null())
+    select_file(
+        owner,
+        title,
+        filters,
+        &mut vec![0; 32_768],
+        PCWSTR::null(),
+        false,
+    )
+}
+
+pub(crate) fn save_file(owner: HWND, title: &str, filters: &[u16]) -> Result<Option<PathBuf>, u32> {
+    select_file(
+        owner,
+        title,
+        filters,
+        &mut vec![0; 32_768],
+        PCWSTR::null(),
+        true,
+    )
 }
 
 fn select_file(
@@ -31,6 +49,7 @@ fn select_file(
     filters: &[u16],
     path: &mut [u16],
     directory: PCWSTR,
+    save: bool,
 ) -> Result<Option<PathBuf>, u32> {
     let title = HSTRING::from(title);
     let mut dialog = OPENFILENAMEW {
@@ -46,10 +65,23 @@ fn select_file(
         nMaxFile: path.len() as u32,
         lpstrInitialDir: directory,
         lpstrTitle: PCWSTR(title.as_ptr()),
-        Flags: OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR,
+        Flags: OFN_EXPLORER
+            | OFN_NOCHANGEDIR
+            | if save {
+                OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT
+            } else {
+                OFN_FILEMUSTEXIST
+            },
         ..Default::default()
     };
-    if unsafe { GetOpenFileNameW(&mut dialog) }.as_bool() {
+    let selected = unsafe {
+        if save {
+            GetSaveFileNameW(&mut dialog)
+        } else {
+            GetOpenFileNameW(&mut dialog)
+        }
+    };
+    if selected.as_bool() {
         let end = path
             .iter()
             .position(|&unit| unit == 0)
@@ -124,6 +156,7 @@ mod tests {
             &filters,
             &mut buffer,
             PCWSTR(directory.as_ptr()),
+            false,
         );
         std::fs::remove_file(&path).unwrap();
         assert_eq!(selected, Ok(Some(path)));

@@ -49,6 +49,12 @@ pub enum Effect<Msg> {
         filters: Vec<u16>,
         on_result: fn(Result<Option<PathBuf>, u32>) -> Msg,
     },
+    /// Select a destination with a native save dialog and overwrite confirmation.
+    SaveFile {
+        title: String,
+        filters: Vec<u16>,
+        on_result: fn(Result<Option<PathBuf>, u32>) -> Msg,
+    },
     /// Run a closure on a worker thread and deliver the message it returns.
     ///
     /// The message travels through the message loop, so it is processed like
@@ -201,6 +207,25 @@ impl<Msg> Cmd<Msg> {
         on_result: fn(Result<Option<PathBuf>, u32>) -> Msg,
     ) -> Self {
         Self::effect(Effect::OpenFile {
+            title: title.into(),
+            filters: crate::file_dialog::encode_filters(filters),
+            on_result,
+        })
+    }
+
+    /// Open an owned, single-selection dialog for a save destination.
+    ///
+    /// The native dialog prompts before accepting an existing file. Filters
+    /// and callback results follow [`Self::open_file`]. No file is written.
+    ///
+    /// # Panics
+    /// Panics if a filter label or pattern is empty or contains a NUL.
+    pub fn save_file(
+        title: &str,
+        filters: &[(&str, &str)],
+        on_result: fn(Result<Option<PathBuf>, u32>) -> Msg,
+    ) -> Self {
+        Self::effect(Effect::SaveFile {
             title: title.into(),
             filters: crate::file_dialog::encode_filters(filters),
             on_result,
@@ -697,6 +722,16 @@ fn apply_effect<Msg: Clone + Send + 'static>(
         queue_modal_result(hwnd, unsafe { &mut *runtime }, msg);
         return false;
     }
+    if let Effect::SaveFile {
+        title,
+        filters,
+        on_result,
+    } = effect
+    {
+        let msg = on_result(crate::file_dialog::save_file(hwnd, &title, &filters));
+        queue_modal_result(hwnd, unsafe { &mut *runtime }, msg);
+        return false;
+    }
     let runtime = unsafe { &mut *runtime };
     match effect {
         Effect::SetTopmost(topmost) => {
@@ -762,7 +797,9 @@ fn apply_effect<Msg: Clone + Send + 'static>(
             runtime.spawn_perform(work);
             false
         }
-        Effect::Confirm { .. } | Effect::OpenFile { .. } => unreachable!(),
+        Effect::Confirm { .. } | Effect::OpenFile { .. } | Effect::SaveFile { .. } => {
+            unreachable!()
+        }
     }
 }
 
