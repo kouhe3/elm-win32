@@ -13,6 +13,7 @@
 - 📏 **固有尺寸测量 (Intrinsic Sizing)**：基于 GDI 字体文本测量，按钮、标签、复选框等未指定宽高时自动适配内容大小。
 - 🪟 **Win32 原生控件（26 种）**：Button, Label, TextEdit, RichEdit, CheckBox, RadioButton, ListBox, ComboBox, ComboBoxEx, ListView, TreeView, DateTime, MonthCalendar, Header, TabControl, Toolbar, Trackbar, ProgressBar, StatusBar, ScrollBar, UpDown, HotKey, IpAddress, SysLink, GroupBox, Image。
 - 💬 **工具提示**：任意控件 `.tooltip("…")`，由运行时共享的 `tooltips_class32` 窗口显示。
+- 📜 **可滚动容器**：`ScrollView` 以原生子窗口做视口，超出部分自动裁剪，滚轮与滚动条由运行时驱动。
 - ⌨️ **键盘焦点**：可聚焦控件带 `WS_TABSTOP`，窗口使用 `IsDialogMessage`，Tab / 方向键在控件间导航，启动时焦点落在第一个可见且启用控件上。
 - 🚦 **enabled / visible**：`.enabled(false)` 禁用控件；`.visible(false)` 隐藏控件并保留布局槽位（需要不占位时返回 `Widget::None`）。
 - 🔧 **样式变化自动重建**：创建期原生样式（`BS_*`/`CBS_*`/`ES_*`/`DTS_*`/`TCS_*` 等）变化时，自动销毁并重建对应控件。
@@ -98,6 +99,12 @@ cargo run -p gallery --bin new_controls
 cargo run --bin gallery
 ```
 
+运行滚动容器示例：
+
+```bash
+cargo run -p gallery --bin scroll_view
+```
+
 ## 文档
 
 ```bash
@@ -108,7 +115,7 @@ cargo doc -p elm-win32 --no-deps --open
 
 - **UI 层没有自动化测试**：单元测试覆盖布局计算、reconciliation（含 key 语义）和 TEA 消息流；原生 HWND 的创建、控件状态同步与真实渲染只能靠 `gallery` 示例手工验证。
 - **单窗口**：一个 `Program::run` 创建一个主窗口，没有多窗口或对话框支持。
-- **无滚动容器/分割条/WebView**：滚动通过独立的 `ScrollBar` 控件实现，未内建可滚动容器；WebView2 需要外部运行时。
+- **无分割条/WebView**：`ScrollView` 只支持垂直滚动；分割条与 WebView2 需要外部能力。
 - **图片仅支持 BMP**：`Image` 使用 `LoadImage`/`LR_SHARED`，不负责 PNG/JPEG 解码。
 - **原生控件错误直接 panic**：HWND 创建失败时 `expect`，适合玩具项目，不适合需要降级路径的产品。
 
