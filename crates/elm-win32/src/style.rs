@@ -44,14 +44,17 @@ pub enum ButtonStyle {
     Flat,
     /// Default (accented) push button (`BS_DEFPUSHBUTTON`).
     Default,
+    /// Command link (`BS_COMMANDLINK`): a large button with a bold title.
+    CommandLink,
 }
 
 impl ButtonStyle {
     pub(crate) fn win32_style(self) -> u32 {
         match self {
             ButtonStyle::Normal => 0,
-            ButtonStyle::Flat => 0x00008000,    // BS_FLAT
-            ButtonStyle::Default => 0x00000001, // BS_DEFPUSHBUTTON
+            ButtonStyle::Flat => 0x00008000,        // BS_FLAT
+            ButtonStyle::Default => 0x00000001,     // BS_DEFPUSHBUTTON
+            ButtonStyle::CommandLink => 0x0000000E, // BS_COMMANDLINK
         }
     }
 }
@@ -190,6 +193,41 @@ impl From<u32> for Color {
     }
 }
 
+/// A hot-key combination: virtual-key code plus `MOD_*` modifier bits.
+///
+/// The `modifiers` byte uses the Win32 `MOD_ALT` (1), `MOD_CONTROL` (2),
+/// `MOD_SHIFT` (4) and `MOD_WIN` (8) flags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct KeyCombination {
+    /// Virtual-key code, for example `0x41` for the `A` key.
+    pub virtual_key: u8,
+    /// `MOD_*` modifier bits.
+    pub modifiers: u8,
+}
+
+impl KeyCombination {
+    /// Build a combination from a virtual-key code and `MOD_*` bits.
+    pub const fn new(virtual_key: u8, modifiers: u8) -> Self {
+        Self {
+            virtual_key,
+            modifiers,
+        }
+    }
+
+    /// The packed `HKM_SETHOTKEY` word (`vk | modifiers << 8`).
+    pub(crate) fn to_word(self) -> u16 {
+        u16::from(self.virtual_key) | (u16::from(self.modifiers) << 8)
+    }
+
+    /// Decode a packed `HKM_GETHOTKEY` word.
+    pub(crate) fn from_word(word: u16) -> Self {
+        Self {
+            virtual_key: word as u8,
+            modifiers: (word >> 8) as u8,
+        }
+    }
+}
+
 /// Accumulated per-widget style: bounds, flex layout and native flags.
 ///
 /// Builders start from `Style::default()` and collect calls made on the
@@ -224,6 +262,8 @@ pub struct Style {
     /// move. Use [`Widget::None`](crate::Widget::None) (or an `if` that
     /// returns one) when a hidden branch should not take space at all.
     pub visible: bool,
+    /// Hover text shown by the shared tooltip control; `None` shows no tip.
+    pub tooltip: Option<String>,
 }
 
 impl Default for Style {
@@ -240,6 +280,7 @@ impl Default for Style {
             bg_color: None,
             enabled: true,
             visible: true,
+            tooltip: None,
         }
     }
 }
@@ -433,6 +474,12 @@ impl Style {
     /// Show or hide the native control while keeping its layout slot.
     pub fn visible(mut self, visible: bool) -> Self {
         self.visible = visible;
+        self
+    }
+
+    /// Set the hover text shown by the shared tooltip control.
+    pub fn tooltip(mut self, text: &str) -> Self {
+        self.tooltip = Some(text.to_string());
         self
     }
 }

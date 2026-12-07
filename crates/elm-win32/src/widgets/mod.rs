@@ -6,15 +6,19 @@ pub mod datetime;
 pub mod edit;
 pub mod groupbox;
 pub mod header;
+pub mod hotkey;
 pub mod image;
+pub mod ipaddress;
 pub mod label;
 pub mod listbox;
 pub mod listview;
+pub mod monthcalendar;
 pub mod progress;
 pub mod radiobutton;
 pub mod richedit;
 pub mod scrollbar;
 pub mod statusbar;
+pub mod syslink;
 pub mod tabcontrol;
 pub mod toolbar;
 pub mod trackbar;
@@ -201,6 +205,14 @@ fn create_hwnd_inner<Msg>(
         Widget::Image {
             path, image_style, ..
         } => image::create_image_hwnd(parent, path, *image_style)?,
+        Widget::MonthCalendar { value, .. } => {
+            monthcalendar::create_monthcalendar_hwnd(parent, *value)?
+        }
+        Widget::HotKey { hotkey, .. } => hotkey::create_hotkey_hwnd(parent, *hotkey)?,
+        Widget::IpAddress { value, bounds, .. } => {
+            ipaddress::create_ipaddress_hwnd(parent, *value, bounds.w)?
+        }
+        Widget::SysLink { text, .. } => syslink::create_syslink_hwnd(parent, text)?,
         Widget::Column { .. } | Widget::Row { .. } => {
             return Err("containers have no HWND".into());
         }
@@ -274,5 +286,9 @@ pub(crate) fn update_hwnd<Msg>(hwnd: HWND, old: &Widget<Msg>, new: &Widget<Msg>)
         TreeView => treeview::update_treeview_hwnd,
         RichEdit => richedit::update_richedit_hwnd,
         Image => image::update_image_hwnd,
+        MonthCalendar => monthcalendar::update_monthcalendar_hwnd,
+        HotKey => hotkey::update_hotkey_hwnd,
+        IpAddress => ipaddress::update_ipaddress_hwnd,
+        SysLink => syslink::update_syslink_hwnd,
     );
 }

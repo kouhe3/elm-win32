@@ -3,7 +3,7 @@
 //! render; the runtime reconciles it against the previous tree and reuses
 //! native controls instead of recreating them.
 
-use crate::style::{Align, Edges, LayoutStyle, Length, Style};
+use crate::style::{Align, Edges, KeyCombination, LayoutStyle, Length, Style};
 use std::rc::Rc;
 
 pub use crate::style::Rect;
@@ -71,6 +71,7 @@ pub enum Widget<Msg> {
         button_style: u32,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Static text, built by [`Label`].
     Label {
@@ -79,6 +80,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Edit control, built by [`TextEdit`].
     TextEdit {
@@ -91,6 +93,7 @@ pub enum Widget<Msg> {
         bg_color: Option<u32>,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Single-selection list box, built by [`ListBox`].
     ListBox {
@@ -101,6 +104,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Combo box, built by [`ComboBox`].
     ComboBox {
@@ -113,6 +117,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Extended combo box (`ComboBoxEx`), built by [`ComboBoxEx`].
     ComboBoxEx {
@@ -123,6 +128,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Date/time picker, built by [`DateTime`].
     #[allow(clippy::type_complexity)]
@@ -134,6 +140,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Check box, built by [`CheckBox`].
     CheckBox {
@@ -145,6 +152,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Radio button, built by [`RadioButton`].
     RadioButton {
@@ -156,6 +164,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Group box frame, built by [`GroupBox`].
     GroupBox {
@@ -164,6 +173,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Column header control, built by [`Header`].
     Header {
@@ -174,6 +184,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Tab control, built by [`TabControl`].
     TabControl {
@@ -185,6 +196,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Toolbar of text buttons, built by [`Toolbar`].
     Toolbar {
@@ -195,6 +207,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Horizontal trackbar (slider), built by [`Trackbar`].
     Trackbar {
@@ -209,6 +222,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Progress bar, built by [`ProgressBar`].
     ProgressBar {
@@ -221,6 +235,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Status bar, built by [`StatusBar`].
     StatusBar {
@@ -230,6 +245,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Stand-alone scroll bar, built by [`ScrollBar`].
     ScrollBar {
@@ -243,6 +259,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Up-down (spinner) control, built by [`UpDown`].
     UpDown {
@@ -255,6 +272,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Report-mode list view, built by [`ListView`].
     ListView {
@@ -269,6 +287,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Tree view, built by [`TreeView`].
     TreeView {
@@ -280,6 +299,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Rich text edit control, built by [`RichEdit`].
     RichEdit {
@@ -290,6 +310,7 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
     },
     /// Bitmap image (`STATIC` with `SS_BITMAP`), built by [`Image`].
     Image {
@@ -299,6 +320,47 @@ pub enum Widget<Msg> {
         layout: LayoutStyle,
         enabled: bool,
         visible: bool,
+        tooltip: Option<String>,
+    },
+    /// Month calendar, built by [`MonthCalendar`].
+    MonthCalendar {
+        value: Option<(u16, u16, u16)>,
+        on_select: Option<fn(u16, u16, u16) -> Msg>,
+        bounds: Rect,
+        layout: LayoutStyle,
+        enabled: bool,
+        visible: bool,
+        tooltip: Option<String>,
+    },
+    /// Hot-key editor, built by [`HotKey`].
+    HotKey {
+        hotkey: Option<KeyCombination>,
+        on_change: Option<fn(KeyCombination) -> Msg>,
+        bounds: Rect,
+        layout: LayoutStyle,
+        enabled: bool,
+        visible: bool,
+        tooltip: Option<String>,
+    },
+    /// IPv4 address editor, built by [`IpAddress`].
+    IpAddress {
+        value: [u8; 4],
+        on_change: Option<fn([u8; 4]) -> Msg>,
+        bounds: Rect,
+        layout: LayoutStyle,
+        enabled: bool,
+        visible: bool,
+        tooltip: Option<String>,
+    },
+    /// Hyperlink text (`SysLink`), built by [`SysLink`].
+    SysLink {
+        text: String,
+        on_link_click: Option<fn(usize) -> Msg>,
+        bounds: Rect,
+        layout: LayoutStyle,
+        enabled: bool,
+        visible: bool,
+        tooltip: Option<String>,
     },
 }
 
@@ -367,7 +429,11 @@ impl_key_ext!(
     Header,
     TabControl,
     Toolbar,
-    Trackbar
+    Trackbar,
+    MonthCalendar,
+    HotKey,
+    IpAddress,
+    SysLink
 );
 
 impl<Msg> KeyExt<Msg> for Widget<Msg> {}
@@ -558,7 +624,11 @@ impl<Msg> Widget<Msg> {
             | Widget::ListView { bounds, .. }
             | Widget::TreeView { bounds, .. }
             | Widget::RichEdit { bounds, .. }
-            | Widget::Image { bounds, .. } => *bounds,
+            | Widget::Image { bounds, .. }
+            | Widget::MonthCalendar { bounds, .. }
+            | Widget::HotKey { bounds, .. }
+            | Widget::IpAddress { bounds, .. }
+            | Widget::SysLink { bounds, .. } => *bounds,
             Widget::None | Widget::Keyed { .. } | Widget::Column { .. } | Widget::Row { .. } => {
                 Rect::ZERO
             }
@@ -591,7 +661,11 @@ impl<Msg> Widget<Msg> {
             | Widget::ListView { layout, .. }
             | Widget::TreeView { layout, .. }
             | Widget::RichEdit { layout, .. }
-            | Widget::Image { layout, .. } => *layout,
+            | Widget::Image { layout, .. }
+            | Widget::MonthCalendar { layout, .. }
+            | Widget::HotKey { layout, .. }
+            | Widget::IpAddress { layout, .. }
+            | Widget::SysLink { layout, .. } => *layout,
             Widget::None | Widget::Keyed { .. } => LayoutStyle::default(),
         }
     }
@@ -621,7 +695,11 @@ impl<Msg> Widget<Msg> {
             | Widget::ListView { enabled, .. }
             | Widget::TreeView { enabled, .. }
             | Widget::RichEdit { enabled, .. }
-            | Widget::Image { enabled, .. } => *enabled,
+            | Widget::Image { enabled, .. }
+            | Widget::MonthCalendar { enabled, .. }
+            | Widget::HotKey { enabled, .. }
+            | Widget::IpAddress { enabled, .. }
+            | Widget::SysLink { enabled, .. } => *enabled,
             Widget::None | Widget::Keyed { .. } | Widget::Column { .. } | Widget::Row { .. } => {
                 true
             }
@@ -653,9 +731,48 @@ impl<Msg> Widget<Msg> {
             | Widget::ListView { visible, .. }
             | Widget::TreeView { visible, .. }
             | Widget::RichEdit { visible, .. }
-            | Widget::Image { visible, .. } => *visible,
+            | Widget::Image { visible, .. }
+            | Widget::MonthCalendar { visible, .. }
+            | Widget::HotKey { visible, .. }
+            | Widget::IpAddress { visible, .. }
+            | Widget::SysLink { visible, .. } => *visible,
             Widget::None | Widget::Keyed { .. } | Widget::Column { .. } | Widget::Row { .. } => {
                 true
+            }
+        }
+    }
+
+    /// Hover text for the shared tooltip control.
+    pub fn tooltip(&self) -> Option<&str> {
+        match self.without_key() {
+            Widget::Button { tooltip, .. }
+            | Widget::Label { tooltip, .. }
+            | Widget::TextEdit { tooltip, .. }
+            | Widget::ListBox { tooltip, .. }
+            | Widget::ComboBox { tooltip, .. }
+            | Widget::ComboBoxEx { tooltip, .. }
+            | Widget::DateTime { tooltip, .. }
+            | Widget::CheckBox { tooltip, .. }
+            | Widget::RadioButton { tooltip, .. }
+            | Widget::GroupBox { tooltip, .. }
+            | Widget::Header { tooltip, .. }
+            | Widget::TabControl { tooltip, .. }
+            | Widget::Toolbar { tooltip, .. }
+            | Widget::Trackbar { tooltip, .. }
+            | Widget::ProgressBar { tooltip, .. }
+            | Widget::StatusBar { tooltip, .. }
+            | Widget::ScrollBar { tooltip, .. }
+            | Widget::UpDown { tooltip, .. }
+            | Widget::ListView { tooltip, .. }
+            | Widget::TreeView { tooltip, .. }
+            | Widget::RichEdit { tooltip, .. }
+            | Widget::Image { tooltip, .. }
+            | Widget::MonthCalendar { tooltip, .. }
+            | Widget::HotKey { tooltip, .. }
+            | Widget::IpAddress { tooltip, .. }
+            | Widget::SysLink { tooltip, .. } => tooltip.as_deref(),
+            Widget::None | Widget::Keyed { .. } | Widget::Column { .. } | Widget::Row { .. } => {
+                None
             }
         }
     }
@@ -842,6 +959,12 @@ macro_rules! leaf_builder {
                     self.style = self.style.visible(visible);
                     self
                 }
+
+                /// Set the hover text shown by the shared tooltip control.
+                pub fn tooltip(mut self, text: &str) -> Self {
+                    self.style = self.style.tooltip(text);
+                    self
+                }
             }
         )*
     };
@@ -907,6 +1030,7 @@ impl<Msg> From<Button<Msg>> for Widget<Msg> {
             button_style: b.style.button_style.win32_style(),
             enabled: b.style.enabled,
             visible: b.style.visible,
+            tooltip: b.style.tooltip,
         }
     }
 }
@@ -940,6 +1064,7 @@ impl<Msg> From<Label<Msg>> for Widget<Msg> {
             layout: l.style.layout,
             enabled: l.style.enabled,
             visible: l.style.visible,
+            tooltip: l.style.tooltip,
         }
     }
 }
@@ -987,6 +1112,7 @@ impl<Msg> From<TextEdit<Msg>> for Widget<Msg> {
             bg_color: e.style.bg_color.map(|c| c.to_colorref()),
             enabled: e.style.enabled,
             visible: e.style.visible,
+            tooltip: e.style.tooltip,
         }
     }
 }
@@ -1038,6 +1164,7 @@ impl<Msg> From<ListBox<Msg>> for Widget<Msg> {
             layout: lb.style.layout,
             enabled: lb.style.enabled,
             visible: lb.style.visible,
+            tooltip: lb.style.tooltip,
         }
     }
 }
@@ -1104,6 +1231,7 @@ impl<Msg> From<ComboBox<Msg>> for Widget<Msg> {
             layout: cb.style.layout,
             enabled: cb.style.enabled,
             visible: cb.style.visible,
+            tooltip: cb.style.tooltip,
         }
     }
 }
@@ -1172,6 +1300,7 @@ impl<Msg> From<CheckBox<Msg>> for Widget<Msg> {
             layout: cb.style.layout,
             enabled: cb.style.enabled,
             visible: cb.style.visible,
+            tooltip: cb.style.tooltip,
         }
     }
 }
@@ -1227,6 +1356,7 @@ impl<Msg> From<RadioButton<Msg>> for Widget<Msg> {
             layout: rb.style.layout,
             enabled: rb.style.enabled,
             visible: rb.style.visible,
+            tooltip: rb.style.tooltip,
         }
     }
 }
@@ -1261,6 +1391,7 @@ impl<Msg> From<GroupBox<Msg>> for Widget<Msg> {
             layout: gb.style.layout,
             enabled: gb.style.enabled,
             visible: gb.style.visible,
+            tooltip: gb.style.tooltip,
         }
     }
 }
@@ -1312,6 +1443,7 @@ impl<Msg> From<ComboBoxEx<Msg>> for Widget<Msg> {
             layout: cb.style.layout,
             enabled: cb.style.enabled,
             visible: cb.style.visible,
+            tooltip: cb.style.tooltip,
         }
     }
 }
@@ -1380,6 +1512,7 @@ impl<Msg> From<DateTime<Msg>> for Widget<Msg> {
             layout: dt.style.layout,
             enabled: dt.style.enabled,
             visible: dt.style.visible,
+            tooltip: dt.style.tooltip,
         }
     }
 }
@@ -1432,6 +1565,7 @@ impl<Msg> From<Header<Msg>> for Widget<Msg> {
             layout: h.style.layout,
             enabled: h.style.enabled,
             visible: h.style.visible,
+            tooltip: h.style.tooltip,
         }
     }
 }
@@ -1493,6 +1627,7 @@ impl<Msg> From<TabControl<Msg>> for Widget<Msg> {
             layout: tc.style.layout,
             enabled: tc.style.enabled,
             visible: tc.style.visible,
+            tooltip: tc.style.tooltip,
         }
     }
 }
@@ -1545,6 +1680,7 @@ impl<Msg> From<Toolbar<Msg>> for Widget<Msg> {
             layout: tb.style.layout,
             enabled: tb.style.enabled,
             visible: tb.style.visible,
+            tooltip: tb.style.tooltip,
         }
     }
 }
@@ -1623,6 +1759,7 @@ impl<Msg> From<Trackbar<Msg>> for Widget<Msg> {
             layout: tb.style.layout,
             enabled: tb.style.enabled,
             visible: tb.style.visible,
+            tooltip: tb.style.tooltip,
         }
     }
 }
@@ -1699,6 +1836,7 @@ impl<Msg> From<ProgressBar<Msg>> for Widget<Msg> {
             layout: pb.style.layout,
             enabled: pb.style.enabled,
             visible: pb.style.visible,
+            tooltip: pb.style.tooltip,
         }
     }
 }
@@ -1742,6 +1880,7 @@ impl<Msg> From<StatusBar<Msg>> for Widget<Msg> {
             layout: sb.style.layout,
             enabled: sb.style.enabled,
             visible: sb.style.visible,
+            tooltip: sb.style.tooltip,
         }
     }
 }
@@ -1823,6 +1962,7 @@ impl<Msg> From<ScrollBar<Msg>> for Widget<Msg> {
             layout: sb.style.layout,
             enabled: sb.style.enabled,
             visible: sb.style.visible,
+            tooltip: sb.style.tooltip,
         }
     }
 }
@@ -1880,6 +2020,7 @@ impl<Msg> From<UpDown<Msg>> for Widget<Msg> {
             layout: ud.style.layout,
             enabled: ud.style.enabled,
             visible: ud.style.visible,
+            tooltip: ud.style.tooltip,
         }
     }
 }
@@ -1971,6 +2112,7 @@ impl<Msg> From<ListView<Msg>> for Widget<Msg> {
             layout: lv.style.layout,
             enabled: lv.style.enabled,
             visible: lv.style.visible,
+            tooltip: lv.style.tooltip,
         }
     }
 }
@@ -2042,6 +2184,7 @@ impl<Msg> From<TreeView<Msg>> for Widget<Msg> {
             layout: tv.style.layout,
             enabled: tv.style.enabled,
             visible: tv.style.visible,
+            tooltip: tv.style.tooltip,
         }
     }
 }
@@ -2093,6 +2236,7 @@ impl<Msg> From<RichEdit<Msg>> for Widget<Msg> {
             layout: re.style.layout,
             enabled: re.style.enabled,
             visible: re.style.visible,
+            tooltip: re.style.tooltip,
         }
     }
 }
@@ -2136,6 +2280,213 @@ impl<Msg> From<Image<Msg>> for Widget<Msg> {
             layout: image.style.layout,
             enabled: image.style.enabled,
             visible: image.style.visible,
+            tooltip: image.style.tooltip,
+        }
+    }
+}
+
+/// Month calendar (`SysMonthCal32`).
+///
+/// [`value`](MonthCalendar::value) selects a date for this render; clicking a
+/// day reports the new date through [`on_select`](MonthCalendar::on_select).
+pub struct MonthCalendar<Msg> {
+    value: Option<(u16, u16, u16)>,
+    on_select: Option<fn(u16, u16, u16) -> Msg>,
+    style: Style,
+    _phantom: std::marker::PhantomData<fn(Msg)>,
+}
+
+impl<Msg> MonthCalendar<Msg> {
+    /// A calendar showing the current month.
+    pub fn new() -> Self {
+        Self {
+            value: None,
+            on_select: None,
+            style: Style::new(),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+
+    /// Select `year`/`month`/`day` for this render.
+    pub fn value(mut self, year: u16, month: u16, day: u16) -> Self {
+        self.value = Some((year, month, day));
+        self
+    }
+
+    /// Emit a message built from the picked date.
+    pub fn on_select(mut self, f: fn(u16, u16, u16) -> Msg) -> Self {
+        self.on_select = Some(f);
+        self
+    }
+}
+
+impl<Msg> Default for MonthCalendar<Msg> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<Msg> From<MonthCalendar<Msg>> for Widget<Msg> {
+    fn from(calendar: MonthCalendar<Msg>) -> Self {
+        Widget::MonthCalendar {
+            value: calendar.value,
+            on_select: calendar.on_select,
+            bounds: calendar.style.bounds,
+            layout: calendar.style.layout,
+            enabled: calendar.style.enabled,
+            visible: calendar.style.visible,
+            tooltip: calendar.style.tooltip,
+        }
+    }
+}
+
+/// Hot-key editor (`msctls_hotkey32`).
+///
+/// The control captures the next key combination the user presses;
+/// [`on_change`](HotKey::on_change) reports it as a [`KeyCombination`].
+pub struct HotKey<Msg> {
+    hotkey: Option<KeyCombination>,
+    on_change: Option<fn(KeyCombination) -> Msg>,
+    style: Style,
+    _phantom: std::marker::PhantomData<fn(Msg)>,
+}
+
+impl<Msg> HotKey<Msg> {
+    /// An empty hot-key field.
+    pub fn new() -> Self {
+        Self {
+            hotkey: None,
+            on_change: None,
+            style: Style::new(),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+
+    /// Set the displayed combination for this render.
+    pub fn hotkey(mut self, hotkey: KeyCombination) -> Self {
+        self.hotkey = Some(hotkey);
+        self
+    }
+
+    /// Emit a message when the captured combination changes.
+    pub fn on_change(mut self, f: fn(KeyCombination) -> Msg) -> Self {
+        self.on_change = Some(f);
+        self
+    }
+}
+
+impl<Msg> Default for HotKey<Msg> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<Msg> From<HotKey<Msg>> for Widget<Msg> {
+    fn from(hotkey: HotKey<Msg>) -> Self {
+        Widget::HotKey {
+            hotkey: hotkey.hotkey,
+            on_change: hotkey.on_change,
+            bounds: hotkey.style.bounds,
+            layout: hotkey.style.layout,
+            enabled: hotkey.style.enabled,
+            visible: hotkey.style.visible,
+            tooltip: hotkey.style.tooltip,
+        }
+    }
+}
+
+/// IPv4 address editor (`SysIPAddress32`).
+pub struct IpAddress<Msg> {
+    value: [u8; 4],
+    on_change: Option<fn([u8; 4]) -> Msg>,
+    style: Style,
+    _phantom: std::marker::PhantomData<fn(Msg)>,
+}
+
+impl<Msg> IpAddress<Msg> {
+    /// An address field showing `0.0.0.0`.
+    pub fn new() -> Self {
+        Self {
+            value: [0; 4],
+            on_change: None,
+            style: Style::new(),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+
+    /// Set the displayed octets for this render.
+    pub fn value(mut self, value: [u8; 4]) -> Self {
+        self.value = value;
+        self
+    }
+
+    /// Emit a message when any field changes.
+    pub fn on_change(mut self, f: fn([u8; 4]) -> Msg) -> Self {
+        self.on_change = Some(f);
+        self
+    }
+}
+
+impl<Msg> Default for IpAddress<Msg> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<Msg> From<IpAddress<Msg>> for Widget<Msg> {
+    fn from(address: IpAddress<Msg>) -> Self {
+        Widget::IpAddress {
+            value: address.value,
+            on_change: address.on_change,
+            bounds: address.style.bounds,
+            layout: address.style.layout,
+            enabled: address.style.enabled,
+            visible: address.style.visible,
+            tooltip: address.style.tooltip,
+        }
+    }
+}
+
+/// Clickable hyperlink text (`SysLink`).
+///
+/// The text uses SysLink markup, for example
+/// `"Learn <a href=\"docs\">more</a>"`; link clicks report the zero-based
+/// link index.
+pub struct SysLink<Msg> {
+    text: String,
+    on_link_click: Option<fn(usize) -> Msg>,
+    style: Style,
+    _phantom: std::marker::PhantomData<fn(Msg)>,
+}
+
+impl<Msg> SysLink<Msg> {
+    /// Create a link with SysLink markup in `text`.
+    pub fn new(text: &str) -> Self {
+        Self {
+            text: text.to_string(),
+            on_link_click: None,
+            style: Style::new(),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+
+    /// Emit a message when the link at `index` is clicked.
+    pub fn on_link_click(mut self, f: fn(usize) -> Msg) -> Self {
+        self.on_link_click = Some(f);
+        self
+    }
+}
+
+impl<Msg> From<SysLink<Msg>> for Widget<Msg> {
+    fn from(link: SysLink<Msg>) -> Self {
+        Widget::SysLink {
+            text: link.text,
+            on_link_click: link.on_link_click,
+            bounds: link.style.bounds,
+            layout: link.style.layout,
+            enabled: link.style.enabled,
+            visible: link.style.visible,
+            tooltip: link.style.tooltip,
         }
     }
 }
@@ -2163,6 +2514,10 @@ leaf_builder!(
     TreeView,
     RichEdit,
     Image,
+    MonthCalendar,
+    HotKey,
+    IpAddress,
+    SysLink,
 );
 
 #[cfg(test)]

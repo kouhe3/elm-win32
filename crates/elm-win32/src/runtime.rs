@@ -1,10 +1,10 @@
 use crate::layout::LayoutEngine;
 use crate::menu::{Menu, build_menu};
 use crate::reconciler::NodeTree;
-use crate::style::{CheckBoxStyle, Rect};
+use crate::style::{CheckBoxStyle, KeyCombination, Rect};
 use crate::widget::{ToggleHandler, Widget};
 use crate::widgets;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CreateSolidBrush, DeleteObject, HBRUSH, HFONT, HGDIOBJ, SetBkColor, SetTextColor,
@@ -39,6 +39,10 @@ enum WidgetAction<Msg> {
     ListViewDoubleClick(fn(usize) -> Msg),
     ListViewColumnClick(fn(usize) -> Msg),
     TreeSelect(fn(usize) -> Msg),
+    MonthCalendarSelect(fn(u16, u16, u16) -> Msg),
+    HotKeyChange(fn(KeyCombination) -> Msg),
+    IpAddressChange(fn([u8; 4]) -> Msg),
+    SysLinkClick(fn(usize) -> Msg),
     Toggle {
         f: ToggleHandler<Msg>,
         auto: bool,
@@ -79,6 +83,8 @@ pub(crate) struct Runtime<Msg: Clone> {
     pub(crate) exit_code: i32,
     menu: Option<HMENU>,
     menu_actions: HashMap<u16, Msg>,
+    tooltip: Option<HWND>,
+    tooltip_controls: HashSet<isize>,
     layout_engine: LayoutEngine,
 }
 
@@ -108,6 +114,8 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
             exit_code: 0,
             menu: None,
             menu_actions: HashMap::new(),
+            tooltip: None,
+            tooltip_controls: HashSet::new(),
             layout_engine: LayoutEngine::new(),
         }
     }
@@ -137,6 +145,7 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
             .reconcile(self.root_hwnd, Some(&self.prev_tree), new_tree, self.font);
         self.apply_layout(new_tree);
         self.build_action_map(new_tree);
+        self.sync_tooltips(new_tree);
         self.prev_tree = new_tree.clone();
         self.needs_render = false;
     }
@@ -441,6 +450,35 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
                 self.hwnd_to_action
                     .insert(key, WidgetAction::TreeSelect(*f));
             }
+            if let Widget::MonthCalendar {
+                on_select: Some(f), ..
+            } = widget
+            {
+                self.hwnd_to_action
+                    .insert(key, WidgetAction::MonthCalendarSelect(*f));
+            }
+            if let Widget::HotKey {
+                on_change: Some(f), ..
+            } = widget
+            {
+                self.hwnd_to_action
+                    .insert(key, WidgetAction::HotKeyChange(*f));
+            }
+            if let Widget::IpAddress {
+                on_change: Some(f), ..
+            } = widget
+            {
+                self.hwnd_to_action
+                    .insert(key, WidgetAction::IpAddressChange(*f));
+            }
+            if let Widget::SysLink {
+                on_link_click: Some(f),
+                ..
+            } = widget
+            {
+                self.hwnd_to_action
+                    .insert(key, WidgetAction::SysLinkClick(*f));
+            }
 
             if let Widget::CheckBox {
                 on_toggle: Some(f),
@@ -490,6 +528,92 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
         }
     }
 
+    /// Create the shared tooltip window on first use.
+    fn ensure_tooltip(&mut self) -> Option<HWND> {
+        if let Some(hwnd) = self.tooltip {
+            return Some(hwnd);
+        }
+        use windows::Win32::UI::Controls::{TOOLTIPS_CLASSW, TTS_ALWAYSTIP, TTS_NOPREFIX};
+        let hinstance = windows::Win32::Foundation::HINSTANCE(
+            unsafe { windows::Win32::System::LibraryLoader::GetModuleHandleW(None).ok()? }.0,
+        );
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_TOPMOST,
+                TOOLTIPS_CLASSW,
+                None,
+                WINDOW_STYLE(WS_POPUP.0 | TTS_ALWAYSTIP | TTS_NOPREFIX),
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                Some(hinstance),
+                None,
+            )
+            .ok()?
+        };
+        self.tooltip = Some(hwnd);
+        Some(hwnd)
+    }
+
+    /// Keep the shared tooltip in sync with the controls' hover texts.
+    fn sync_tooltips(&mut self, tree: &Widget<Msg>) {
+        let mut targets = Vec::new();
+        let mut pos = 0usize;
+        Self::collect_tooltips(tree, &self.node_tree, &mut pos, &mut targets);
+
+        if targets.is_empty() {
+            if let Some(tooltip) = self.tooltip {
+                for id in self.tooltip_controls.drain() {
+                    delete_tool(tooltip, self.root_hwnd, id);
+                }
+            }
+            return;
+        }
+
+        let Some(tooltip) = self.ensure_tooltip() else {
+            return;
+        };
+        let mut seen = HashSet::with_capacity(targets.len());
+        for (hwnd, text) in &targets {
+            let id = hwnd.0 as isize;
+            if self.tooltip_controls.insert(id) {
+                add_tool(tooltip, self.root_hwnd, id, text);
+            } else {
+                update_tool(tooltip, self.root_hwnd, id, text);
+            }
+            seen.insert(id);
+        }
+        let stale: Vec<isize> = self.tooltip_controls.difference(&seen).copied().collect();
+        for id in stale {
+            self.tooltip_controls.remove(&id);
+            delete_tool(tooltip, self.root_hwnd, id);
+        }
+    }
+
+    fn collect_tooltips(
+        widget: &Widget<Msg>,
+        node_tree: &crate::reconciler::NodeTree,
+        pos: &mut usize,
+        out: &mut Vec<(HWND, String)>,
+    ) {
+        let current = *pos;
+        *pos += 1;
+        let widget = widget.without_key();
+        if let Some(node) = node_tree.get_by_position(current)
+            && let Some(text) = widget.tooltip()
+        {
+            out.push((node.hwnd, text.to_string()));
+        }
+        if widget.is_container() {
+            for child in widget.children() {
+                Self::collect_tooltips(child, node_tree, pos, out);
+            }
+        }
+    }
+
     pub fn handle_ctlcolor_edit(&mut self, child_hwnd: HWND, hdc_wparam: WPARAM) -> LRESULT {
         if let Some(colors) = self.hwnd_to_colors.get_mut(&HwndKey::from(child_hwnd)) {
             unsafe {
@@ -523,10 +647,20 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
                 // Up-down deltas arrive via WM_NOTIFY -> handle_notify.
                 WidgetAction::UpDownChange(_f) => {}
                 // List view and tree view events arrive via WM_NOTIFY.
-                WidgetAction::ListViewSelect(_f)
-                | WidgetAction::ListViewDoubleClick(_f)
-                | WidgetAction::ListViewColumnClick(_f)
-                | WidgetAction::TreeSelect(_f) => {}
+                WidgetAction::ListViewSelect(_)
+                | WidgetAction::ListViewDoubleClick(_)
+                | WidgetAction::ListViewColumnClick(_)
+                | WidgetAction::TreeSelect(_)
+                | WidgetAction::MonthCalendarSelect(_)
+                | WidgetAction::IpAddressChange(_)
+                | WidgetAction::SysLinkClick(_) => {}
+                WidgetAction::HotKeyChange(f) => {
+                    if code == 0x0300 {
+                        // EN_CHANGE
+                        let key = widgets::hotkey::get_hotkey(child_hwnd);
+                        self.pending_msgs.push(f(key));
+                    }
+                }
                 WidgetAction::Click(msg) => self.pending_msgs.push(msg.clone()),
                 WidgetAction::Change(f) => {
                     if code == 0x0300 {
@@ -648,12 +782,16 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
     pub fn handle_notify(&mut self, child_hwnd: HWND, code: u32, lparam: LPARAM) {
         use windows::Win32::UI::Controls::DTN_DATETIMECHANGE;
         use windows::Win32::UI::Controls::HDN_ITEMCLICK;
+        use windows::Win32::UI::Controls::IPN_FIELDCHANGED;
         use windows::Win32::UI::Controls::LVIF_STATE;
         use windows::Win32::UI::Controls::LVIS_SELECTED;
         use windows::Win32::UI::Controls::LVN_COLUMNCLICK;
         use windows::Win32::UI::Controls::LVN_ITEMCHANGED;
+        use windows::Win32::UI::Controls::MCN_SELECT;
+        use windows::Win32::UI::Controls::NM_CLICK;
         use windows::Win32::UI::Controls::NM_DBLCLK;
         use windows::Win32::UI::Controls::NMITEMACTIVATE;
+        use windows::Win32::UI::Controls::NMLINK;
         use windows::Win32::UI::Controls::NMLISTVIEW;
         use windows::Win32::UI::Controls::NMTREEVIEWW;
         use windows::Win32::UI::Controls::NMUPDOWN;
@@ -721,7 +859,89 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
                     self.pending_msgs.push(f(index));
                 }
             }
+            if code == MCN_SELECT
+                && let WidgetAction::MonthCalendarSelect(f) = action
+            {
+                let (year, month, day) = widgets::monthcalendar::get_date(child_hwnd);
+                self.pending_msgs.push(f(year, month, day));
+            }
+            if code == IPN_FIELDCHANGED
+                && let WidgetAction::IpAddressChange(f) = action
+            {
+                self.pending_msgs
+                    .push(f(widgets::ipaddress::get_address(child_hwnd)));
+            }
+            if code == NM_CLICK
+                && let WidgetAction::SysLinkClick(f) = action
+            {
+                let nm = unsafe { &*(lparam.0 as *const NMLINK) };
+                self.pending_msgs.push(f(nm.item.iLink as usize));
+            }
         }
+    }
+}
+
+/// Register `id` (a child HWND) with the shared tooltip window.
+fn add_tool(tooltip: HWND, owner: HWND, id: isize, text: &str) {
+    use windows::Win32::UI::Controls::{
+        TOOLTIP_FLAGS, TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW, TTTOOLINFOW,
+    };
+    let mut buffer: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut info = TTTOOLINFOW {
+        cbSize: std::mem::size_of::<TTTOOLINFOW>() as u32,
+        uFlags: TOOLTIP_FLAGS(TTF_IDISHWND.0 | TTF_SUBCLASS.0),
+        hwnd: owner,
+        uId: id as usize,
+        lpszText: windows::core::PWSTR(buffer.as_mut_ptr()),
+        ..Default::default()
+    };
+    unsafe {
+        SendMessageW(
+            tooltip,
+            TTM_ADDTOOLW,
+            Some(WPARAM(0)),
+            Some(LPARAM(std::ptr::from_mut(&mut info) as isize)),
+        );
+    }
+}
+
+/// Replace the text of an already registered tool.
+fn update_tool(tooltip: HWND, owner: HWND, id: isize, text: &str) {
+    use windows::Win32::UI::Controls::{TTM_UPDATETIPTEXTW, TTTOOLINFOW};
+    let mut buffer: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut info = TTTOOLINFOW {
+        cbSize: std::mem::size_of::<TTTOOLINFOW>() as u32,
+        hwnd: owner,
+        uId: id as usize,
+        lpszText: windows::core::PWSTR(buffer.as_mut_ptr()),
+        ..Default::default()
+    };
+    unsafe {
+        SendMessageW(
+            tooltip,
+            TTM_UPDATETIPTEXTW,
+            Some(WPARAM(0)),
+            Some(LPARAM(std::ptr::from_mut(&mut info) as isize)),
+        );
+    }
+}
+
+/// Remove a tool whose control no longer exists.
+fn delete_tool(tooltip: HWND, owner: HWND, id: isize) {
+    use windows::Win32::UI::Controls::{TTM_DELTOOLW, TTTOOLINFOW};
+    let mut info = TTTOOLINFOW {
+        cbSize: std::mem::size_of::<TTTOOLINFOW>() as u32,
+        hwnd: owner,
+        uId: id as usize,
+        ..Default::default()
+    };
+    unsafe {
+        SendMessageW(
+            tooltip,
+            TTM_DELTOOLW,
+            Some(WPARAM(0)),
+            Some(LPARAM(std::ptr::from_mut(&mut info) as isize)),
+        );
     }
 }
 
@@ -742,6 +962,11 @@ impl<Msg: Clone> Drop for Runtime<Msg> {
         }
         for colors in self.hwnd_to_colors.values_mut() {
             colors.release_brush();
+        }
+        if let Some(tooltip) = self.tooltip.take() {
+            unsafe {
+                let _ = DestroyWindow(tooltip);
+            }
         }
         if let Some(font) = self.font.take() {
             unsafe {

@@ -541,6 +541,13 @@ impl LayoutEngine {
             Widget::TreeView { .. } => (240.0, 200.0),
             Widget::RichEdit { .. } => (240.0, 80.0),
             Widget::Image { .. } => (120.0, 120.0),
+            Widget::MonthCalendar { .. } => (220.0, 180.0),
+            Widget::HotKey { .. } => (120.0, 26.0),
+            Widget::IpAddress { .. } => (130.0, 26.0),
+            Widget::SysLink { text, .. } => {
+                let (tw, th) = measure(text);
+                (tw + 4.0, th.max(20.0))
+            }
             _ => (0.0, 0.0),
         }
     }

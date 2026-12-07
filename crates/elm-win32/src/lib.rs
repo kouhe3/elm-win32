@@ -64,10 +64,12 @@ pub use layout::{Align, Edges, LayoutEngine, LayoutStyle, Length};
 pub use menu::{Menu, MenuItem};
 pub use program::{Cmd, Program, WindowConfig};
 pub use style::{
-    ButtonStyle, CheckBoxStyle, Color, ComboBoxStyle, DateTimeFormat, EditStyle, Style,
+    ButtonStyle, CheckBoxStyle, Color, ComboBoxStyle, DateTimeFormat, EditStyle, KeyCombination,
+    Style,
 };
 pub use widget::{
-    Button, CheckBox, Column, ComboBox, ComboBoxEx, DateTime, GroupBox, Header, Image, KeyExt,
-    Label, ListBox, ListView, ProgressBar, RadioButton, Rect, RichEdit, Row, ScrollBar, StatusBar,
-    TabControl, TextEdit, ToggleHandler, Toolbar, Trackbar, TreeNode, TreeView, UpDown, Widget,
+    Button, CheckBox, Column, ComboBox, ComboBoxEx, DateTime, GroupBox, Header, HotKey, Image,
+    IpAddress, KeyExt, Label, ListBox, ListView, MonthCalendar, ProgressBar, RadioButton, Rect,
+    RichEdit, Row, ScrollBar, StatusBar, SysLink, TabControl, TextEdit, ToggleHandler, Toolbar,
+    Trackbar, TreeNode, TreeView, UpDown, Widget,
 };
