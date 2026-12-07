@@ -1,4 +1,5 @@
 use crate::layout::LayoutEngine;
+use crate::menu::{Menu, build_menu};
 use crate::reconciler::NodeTree;
 use crate::style::{CheckBoxStyle, Rect};
 use crate::widget::{ToggleHandler, Widget};
@@ -32,6 +33,12 @@ enum WidgetAction<Msg> {
     TabChange(fn(usize) -> Msg),
     ToolbarButtonClick(fn(usize) -> Msg),
     TrackbarMove(fn(i32) -> Msg),
+    ScrollBarMove(fn(i32) -> Msg),
+    UpDownChange(fn(i32) -> Msg),
+    ListViewSelect(fn(usize) -> Msg),
+    ListViewDoubleClick(fn(usize) -> Msg),
+    ListViewColumnClick(fn(usize) -> Msg),
+    TreeSelect(fn(usize) -> Msg),
     Toggle {
         f: ToggleHandler<Msg>,
         auto: bool,
@@ -70,6 +77,8 @@ pub(crate) struct Runtime<Msg: Clone> {
     pub(crate) close_msg: Option<Msg>,
     pub(crate) timer_msgs: HashMap<usize, Msg>,
     pub(crate) exit_code: i32,
+    menu: Option<HMENU>,
+    menu_actions: HashMap<u16, Msg>,
     layout_engine: LayoutEngine,
 }
 
@@ -97,6 +106,8 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
             close_msg,
             timer_msgs: HashMap::new(),
             exit_code: 0,
+            menu: None,
+            menu_actions: HashMap::new(),
             layout_engine: LayoutEngine::new(),
         }
     }
@@ -120,13 +131,44 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
         }
     }
 
-    pub fn render(&mut self, new_tree: &Widget<Msg>) {
+    pub fn render(&mut self, new_tree: &Widget<Msg>, menu: &Menu<Msg>) {
+        self.rebuild_menu(menu);
         self.node_tree
             .reconcile(self.root_hwnd, Some(&self.prev_tree), new_tree, self.font);
         self.apply_layout(new_tree);
         self.build_action_map(new_tree);
         self.prev_tree = new_tree.clone();
         self.needs_render = false;
+    }
+
+    fn rebuild_menu(&mut self, menu: &Menu<Msg>) {
+        let old = self.menu.take();
+        if menu.is_empty() {
+            if old.is_some() {
+                unsafe {
+                    let _ = SetMenu(self.root_hwnd, None);
+                }
+                if let Some(old) = old {
+                    unsafe {
+                        let _ = DestroyMenu(old);
+                    }
+                }
+                self.menu_actions.clear();
+            }
+            return;
+        }
+
+        let (hmenu, actions) = build_menu(menu);
+        unsafe {
+            let _ = SetMenu(self.root_hwnd, Some(hmenu));
+        }
+        if let Some(old) = old {
+            unsafe {
+                let _ = DestroyMenu(old);
+            }
+        }
+        self.menu = Some(hmenu);
+        self.menu_actions = actions;
     }
 
     fn apply_layout(&mut self, tree: &Widget<Msg>) {
@@ -255,6 +297,12 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
             {
                 self.hwnd_to_action.insert(key, WidgetAction::Change(*f));
             }
+            if let Widget::RichEdit {
+                on_change: Some(f), ..
+            } = widget
+            {
+                self.hwnd_to_action.insert(key, WidgetAction::Change(*f));
+            }
             if let Widget::TextEdit {
                 text_color: Some(text_color),
                 bg_color: Some(bg_color),
@@ -349,6 +397,50 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
                 self.hwnd_to_action
                     .insert(key, WidgetAction::TrackbarMove(*f));
             }
+            if let Widget::ScrollBar {
+                on_change: Some(f), ..
+            } = widget
+            {
+                self.hwnd_to_action
+                    .insert(key, WidgetAction::ScrollBarMove(*f));
+            }
+            if let Widget::UpDown {
+                on_change: Some(f), ..
+            } = widget
+            {
+                self.hwnd_to_action
+                    .insert(key, WidgetAction::UpDownChange(*f));
+            }
+            if let Widget::ListView {
+                on_select: Some(f), ..
+            } = widget
+            {
+                self.hwnd_to_action
+                    .insert(key, WidgetAction::ListViewSelect(*f));
+            }
+            if let Widget::ListView {
+                on_double_click: Some(f),
+                ..
+            } = widget
+            {
+                self.hwnd_to_action
+                    .insert(key, WidgetAction::ListViewDoubleClick(*f));
+            }
+            if let Widget::ListView {
+                on_column_click: Some(f),
+                ..
+            } = widget
+            {
+                self.hwnd_to_action
+                    .insert(key, WidgetAction::ListViewColumnClick(*f));
+            }
+            if let Widget::TreeView {
+                on_select: Some(f), ..
+            } = widget
+            {
+                self.hwnd_to_action
+                    .insert(key, WidgetAction::TreeSelect(*f));
+            }
 
             if let Widget::CheckBox {
                 on_toggle: Some(f),
@@ -416,10 +508,25 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
     }
 
     pub fn handle_command(&mut self, child_hwnd: HWND, code: u32, ctrl_id: u32) {
+        if child_hwnd.is_invalid() {
+            if let Some(msg) = self.menu_actions.get(&(ctrl_id as u16)) {
+                self.pending_msgs.push(msg.clone());
+            }
+            return;
+        }
         if let Some(action) = self.hwnd_to_action.get(&HwndKey::from(child_hwnd)) {
             match action {
                 // Trackbar moves arrive via WM_HSCROLL/WM_VSCROLL -> handle_scroll
                 WidgetAction::TrackbarMove(_f) => {}
+                // Scroll bar moves arrive via WM_HSCROLL/WM_VSCROLL.
+                WidgetAction::ScrollBarMove(_f) => {}
+                // Up-down deltas arrive via WM_NOTIFY -> handle_notify.
+                WidgetAction::UpDownChange(_f) => {}
+                // List view and tree view events arrive via WM_NOTIFY.
+                WidgetAction::ListViewSelect(_f)
+                | WidgetAction::ListViewDoubleClick(_f)
+                | WidgetAction::ListViewColumnClick(_f)
+                | WidgetAction::TreeSelect(_f) => {}
                 WidgetAction::Click(msg) => self.pending_msgs.push(msg.clone()),
                 WidgetAction::Change(f) => {
                     if code == 0x0300 {
@@ -492,11 +599,16 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
 
     /// Trackbar moves arrive as WM_HSCROLL / WM_VSCROLL with lParam = child HWND.
     pub fn handle_scroll(&mut self, child_hwnd: HWND) {
-        if let Some(WidgetAction::TrackbarMove(f)) =
-            self.hwnd_to_action.get(&HwndKey::from(child_hwnd))
-        {
-            let pos = widgets::trackbar::get_position(child_hwnd);
-            self.pending_msgs.push(f(pos));
+        match self.hwnd_to_action.get(&HwndKey::from(child_hwnd)) {
+            Some(WidgetAction::TrackbarMove(f)) => {
+                let pos = widgets::trackbar::get_position(child_hwnd);
+                self.pending_msgs.push(f(pos));
+            }
+            Some(WidgetAction::ScrollBarMove(f)) => {
+                let pos = widgets::scrollbar::get_position(child_hwnd);
+                self.pending_msgs.push(f(pos));
+            }
+            _ => {}
         }
     }
 
@@ -536,7 +648,18 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
     pub fn handle_notify(&mut self, child_hwnd: HWND, code: u32, lparam: LPARAM) {
         use windows::Win32::UI::Controls::DTN_DATETIMECHANGE;
         use windows::Win32::UI::Controls::HDN_ITEMCLICK;
+        use windows::Win32::UI::Controls::LVIF_STATE;
+        use windows::Win32::UI::Controls::LVIS_SELECTED;
+        use windows::Win32::UI::Controls::LVN_COLUMNCLICK;
+        use windows::Win32::UI::Controls::LVN_ITEMCHANGED;
+        use windows::Win32::UI::Controls::NM_DBLCLK;
+        use windows::Win32::UI::Controls::NMITEMACTIVATE;
+        use windows::Win32::UI::Controls::NMLISTVIEW;
+        use windows::Win32::UI::Controls::NMTREEVIEWW;
+        use windows::Win32::UI::Controls::NMUPDOWN;
         use windows::Win32::UI::Controls::TCN_SELCHANGE;
+        use windows::Win32::UI::Controls::TVN_SELCHANGED;
+        use windows::Win32::UI::Controls::UDN_DELTAPOS;
         if let Some(action) = self.hwnd_to_action.get(&HwndKey::from(child_hwnd)) {
             if code == DTN_DATETIMECHANGE
                 && let WidgetAction::DateTimeChange(f) = action
@@ -557,6 +680,47 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
                 let idx = widgets::tabcontrol::get_selected_index(child_hwnd);
                 self.pending_msgs.push(f(idx));
             }
+            if code == UDN_DELTAPOS
+                && let WidgetAction::UpDownChange(f) = action
+            {
+                let nm = unsafe { &*(lparam.0 as *const NMUPDOWN) };
+                self.pending_msgs.push(f(nm.iPos + nm.iDelta));
+            }
+            if code == LVN_ITEMCHANGED
+                && let WidgetAction::ListViewSelect(f) = action
+            {
+                let nm = unsafe { &*(lparam.0 as *const NMLISTVIEW) };
+                if nm.iItem >= 0
+                    && (nm.uChanged.0 & LVIF_STATE.0) != 0
+                    && (nm.uNewState & LVIS_SELECTED.0) != 0
+                    && (nm.uOldState & LVIS_SELECTED.0) == 0
+                {
+                    self.pending_msgs.push(f(nm.iItem as usize));
+                }
+            }
+            if code == NM_DBLCLK
+                && let WidgetAction::ListViewDoubleClick(f) = action
+            {
+                let nm = unsafe { &*(lparam.0 as *const NMITEMACTIVATE) };
+                if nm.iItem >= 0 {
+                    self.pending_msgs.push(f(nm.iItem as usize));
+                }
+            }
+            if code == LVN_COLUMNCLICK
+                && let WidgetAction::ListViewColumnClick(f) = action
+            {
+                let nm = unsafe { &*(lparam.0 as *const NMLISTVIEW) };
+                self.pending_msgs.push(f(nm.iSubItem as usize));
+            }
+            if code == TVN_SELCHANGED
+                && let WidgetAction::TreeSelect(f) = action
+            {
+                let nm = unsafe { &*(lparam.0 as *const NMTREEVIEWW) };
+                if let Some(index) = widgets::treeview::selected_index(child_hwnd, nm.itemNew.hItem)
+                {
+                    self.pending_msgs.push(f(index));
+                }
+            }
         }
     }
 }
@@ -571,6 +735,11 @@ unsafe extern "system" fn apply_font_to_child(hwnd: HWND, lparam: LPARAM) -> BOO
 
 impl<Msg: Clone> Drop for Runtime<Msg> {
     fn drop(&mut self) {
+        if let Some(menu) = self.menu.take() {
+            unsafe {
+                let _ = DestroyMenu(menu);
+            }
+        }
         for colors in self.hwnd_to_colors.values_mut() {
             colors.release_brush();
         }

@@ -36,7 +36,7 @@ pub(crate) fn create_tabcontrol_hwnd(
             WINDOW_EX_STYLE::default(),
             WC_TABCONTROLW,
             w!(""),
-            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | style_flags),
+            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | style_flags),
             0,
             0,
             300,
@@ -92,9 +92,9 @@ pub(crate) fn update_tabcontrol_hwnd<Msg>(hwnd: HWND, old: &Widget<Msg>, new: &W
         }
     }
 
-    if old_selected != new_selected
-        && let Some(idx) = new_selected
-    {
+    // A tab control always has a current page; `None` means the first one.
+    if !new_tabs.is_empty() && (old_tabs != new_tabs || old_selected != new_selected) {
+        let idx = new_selected.unwrap_or(0);
         unsafe {
             SendMessageW(hwnd, TCM_SETCURSEL, Some(WPARAM(idx)), Some(LPARAM(0)));
         }

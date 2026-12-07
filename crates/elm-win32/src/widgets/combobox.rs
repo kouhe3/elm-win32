@@ -31,7 +31,7 @@ pub(crate) fn create_combobox_hwnd(
             w!("COMBOBOX"),
             w!(""),
             WINDOW_STYLE(
-                WS_CHILD.0 | WS_VISIBLE.0 | combo_style | 0x0200, /* CBS_HASSTRINGS */
+                WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | combo_style | 0x0200, /* CBS_HASSTRINGS */
             ),
             0,
             0,
@@ -81,6 +81,18 @@ pub(crate) fn get_edit_text(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buf)
 }
 
+fn apply_selection(hwnd: HWND, selected: Option<usize>) {
+    let idx = selected.map(|i| i as isize).unwrap_or(-1);
+    unsafe {
+        SendMessageW(
+            hwnd,
+            CB_SETCURSEL,
+            Some(WPARAM(idx as usize)),
+            Some(LPARAM(0)),
+        );
+    }
+}
+
 pub(crate) fn update_combobox_hwnd<Msg>(hwnd: HWND, old: &Widget<Msg>, new: &Widget<Msg>) {
     let (old_items, old_selected, new_items, new_selected) = match (old, new) {
         (
@@ -102,12 +114,8 @@ pub(crate) fn update_combobox_hwnd<Msg>(hwnd: HWND, old: &Widget<Msg>, new: &Wid
             let _ = SendMessageW(hwnd, CB_RESETCONTENT, Some(WPARAM(0)), Some(LPARAM(0)));
         }
         add_items(hwnd, new_items);
-    }
-    if old_selected != *new_selected
-        && let Some(selected) = new_selected
-    {
-        unsafe {
-            SendMessageW(hwnd, CB_SETCURSEL, Some(WPARAM(*selected)), Some(LPARAM(0)));
-        }
+        apply_selection(hwnd, *new_selected);
+    } else if old_selected != *new_selected {
+        apply_selection(hwnd, *new_selected);
     }
 }

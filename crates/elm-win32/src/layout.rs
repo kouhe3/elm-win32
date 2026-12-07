@@ -527,6 +527,20 @@ impl LayoutEngine {
                     (200.0, 30.0)
                 }
             }
+            Widget::ProgressBar { .. } => (200.0, 20.0),
+            Widget::StatusBar { .. } => (300.0, 24.0),
+            Widget::ScrollBar { vertical, .. } => {
+                if *vertical {
+                    (17.0, 200.0)
+                } else {
+                    (200.0, 17.0)
+                }
+            }
+            Widget::UpDown { .. } => (20.0, 40.0),
+            Widget::ListView { .. } => (400.0, 200.0),
+            Widget::TreeView { .. } => (240.0, 200.0),
+            Widget::RichEdit { .. } => (240.0, 80.0),
+            Widget::Image { .. } => (120.0, 120.0),
             _ => (0.0, 0.0),
         }
     }

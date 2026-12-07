@@ -195,7 +195,7 @@ impl From<u32> for Color {
 /// Builders start from `Style::default()` and collect calls made on the
 /// widget (`.width(...)`, `.on_click(...)`, `.style(|s| ...)`); the conversion
 /// into [`Widget`](crate::Widget) splits it into the variant fields.
-#[derive(Default, Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Style {
     /// Explicit position and size; zero when the layout engine decides.
     pub bounds: Rect,
@@ -215,6 +215,33 @@ pub struct Style {
     pub text_color: Option<Color>,
     /// Background color for edit controls; `None` keeps the system default.
     pub bg_color: Option<Color>,
+    /// Whether the native control accepts input (`EnableWindow`). Defaults to
+    /// `true`.
+    pub enabled: bool,
+    /// Whether the native control is shown (`ShowWindow`). Defaults to `true`.
+    ///
+    /// Hiding keeps the node's layout slot, so the rest of the UI does not
+    /// move. Use [`Widget::None`](crate::Widget::None) (or an `if` that
+    /// returns one) when a hidden branch should not take space at all.
+    pub visible: bool,
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Self {
+            bounds: Rect::default(),
+            layout: LayoutStyle::default(),
+            button_style: ButtonStyle::default(),
+            checkbox_style: CheckBoxStyle::default(),
+            combobox_style: ComboBoxStyle::default(),
+            datetime_format: DateTimeFormat::default(),
+            edit_style: EditStyle::default(),
+            text_color: None,
+            bg_color: None,
+            enabled: true,
+            visible: true,
+        }
+    }
 }
 
 impl Style {
@@ -394,6 +421,18 @@ impl Style {
     /// Set the edit background color.
     pub fn bg_color(mut self, c: Color) -> Self {
         self.bg_color = Some(c);
+        self
+    }
+
+    /// Enable or disable the native control.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Show or hide the native control while keeping its layout slot.
+    pub fn visible(mut self, visible: bool) -> Self {
+        self.visible = visible;
         self
     }
 }

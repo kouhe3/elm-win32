@@ -32,7 +32,7 @@ pub(crate) fn create_trackbar_hwnd(
             WINDOW_EX_STYLE::default(),
             TRACKBAR_CLASSW,
             w!("Trackbar Control"),
-            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | trackbar_style),
+            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | trackbar_style),
             0,
             0,
             200,

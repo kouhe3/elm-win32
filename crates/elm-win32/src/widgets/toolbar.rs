@@ -39,7 +39,7 @@ pub(crate) fn create_toolbar_hwnd(
             WINDOW_EX_STYLE::default(),
             TOOLBARCLASSNAMEW,
             w!(""),
-            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | default_ccs | style_flags),
+            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | default_ccs | style_flags),
             0,
             0,
             300,

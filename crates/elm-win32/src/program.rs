@@ -1,3 +1,4 @@
+use crate::menu::Menu;
 use crate::runtime::{Runtime, RuntimeHandle};
 use crate::widget::Widget;
 use crate::wndproc::wndproc;
@@ -11,6 +12,7 @@ use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, GetDpiForWindow,
     SetProcessDpiAwarenessContext,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
@@ -280,10 +282,44 @@ pub trait Program: Sized {
         None
     }
 
+    /// Describe the application menu bar for the current model.
+    fn menu(&self, _model: &Self::Model) -> Menu<Self::Msg> {
+        Menu::new()
+    }
+
     /// Run the program until the window closes, returning its exit code.
     fn run(self, config: WindowConfig) -> i32 {
         launch(self, config)
     }
+}
+
+/// Give the first visible, enabled `WS_TABSTOP` child the initial keyboard
+/// focus, matching what a dialog template does.
+fn focus_first_control(hwnd: HWND) {
+    let mut first = HWND::default();
+    unsafe {
+        let _ = EnumChildWindows(
+            Some(hwnd),
+            Some(find_first_tabstop),
+            LPARAM(&mut first as *mut HWND as isize),
+        );
+        if !first.is_invalid() {
+            let _ = SetFocus(Some(first));
+        }
+    }
+}
+
+unsafe extern "system" fn find_first_tabstop(child: HWND, lparam: LPARAM) -> BOOL {
+    let style = unsafe { GetWindowLongPtrW(child, GWL_STYLE) } as u32;
+    if style & WS_TABSTOP.0 != 0
+        && unsafe { IsWindowVisible(child) }.as_bool()
+        && unsafe { IsWindowEnabled(child) }.as_bool()
+    {
+        let out = lparam.0 as *mut HWND;
+        unsafe { *out = child };
+        return BOOL(0);
+    }
+    BOOL(1)
 }
 
 fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
@@ -314,6 +350,10 @@ fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
     if config.topmost {
         ex_style |= WS_EX_TOPMOST;
     }
+    // Makes IsDialogMessageW treat this ordinary window as a control
+    // container, so Tab and arrow-key focus navigation work without a
+    // dialog template.
+    ex_style |= WS_EX_CONTROLPARENT;
     // WindowConfig is expressed in 96-dpi units like every widget size, while
     // CreateWindowExW takes physical pixels. Without this scaling the same
     // configuration shrinks in logical terms on a 125%/150% display and the
@@ -403,7 +443,9 @@ fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
 
     // Initial render
     let tree = program.view(&model);
-    runtime.render(&tree);
+    let menu = program.menu(&model);
+    runtime.render(&tree, &menu);
+    focus_first_control(hwnd);
 
     // Message loop
     let mut msg = MSG::default();
@@ -415,9 +457,15 @@ fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
             break;
         }
 
-        unsafe {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+        if unsafe { IsDialogMessageW(hwnd, &msg) }.as_bool() {
+            // The dialog manager consumed a navigation key (Tab and the
+            // arrow keys inside a radio group) and already dispatched it to
+            // the focused control.
+        } else {
+            unsafe {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
         }
 
         // Process pending messages
@@ -450,7 +498,8 @@ fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
         // dropdowns mid-interaction.
         if had_pending || runtime.needs_render {
             let new_tree = program.view(&model);
-            runtime.render(&new_tree);
+            let menu = program.menu(&model);
+            runtime.render(&new_tree, &menu);
         }
     }
 

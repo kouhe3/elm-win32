@@ -135,8 +135,11 @@ fn reconcile_node<Msg: Clone, O: NativeOps>(
 ) -> Vec<NodeInfo> {
     let old_content = old_widget.map(Widget::without_key);
     let new_content = new_widget.without_key();
-    let can_update = old_widget
-        .is_some_and(|old| old.key_value() == new_widget.key_value() && old.variant_eq(new_widget));
+    let can_update = old_widget.is_some_and(|old| {
+        old.key_value() == new_widget.key_value()
+            && old.variant_eq(new_widget)
+            && old.creation_style_eq(new_widget)
+    });
 
     if !can_update || old_nodes.is_empty() {
         if !old_nodes.is_empty() {
@@ -365,6 +368,7 @@ fn native_order(nodes: &[NodeInfo]) -> HashMap<isize, Vec<HWND>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::style::ButtonStyle;
     use crate::widget::{Button, Column, KeyExt, Label, Row};
 
     #[derive(Default)]
@@ -542,5 +546,51 @@ mod tests {
         let mut tree = NodeTree::new();
         let mut ops = FakeOps::default();
         tree.reconcile_with(root, None, &duplicate, None, &mut ops);
+    }
+
+    #[test]
+    fn changed_creation_style_remounts_instead_of_updating() {
+        let root = HWND(99usize as *mut _);
+        let old: Widget<()> = Column::new()
+            .push(Button::new("A").style(|s| s.button_style(ButtonStyle::Normal)))
+            .into();
+        let new: Widget<()> = Column::new()
+            .push(Button::new("A").style(|s| s.button_style(ButtonStyle::Flat)))
+            .into();
+        let mut tree = NodeTree::new();
+        let mut ops = FakeOps::default();
+        tree.reconcile_with(root, None, &old, None, &mut ops);
+        tree.reconcile_with(root, Some(&old), &new, None, &mut ops);
+        assert_eq!(ops.destroyed, vec![1]);
+        let handles: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter(|n| n.owns_hwnd)
+            .map(|n| n.hwnd.0 as isize)
+            .collect();
+        assert_eq!(handles, vec![2]);
+    }
+
+    #[test]
+    fn unchanged_creation_style_updates_in_place() {
+        let root = HWND(99usize as *mut _);
+        let old: Widget<()> = Column::new()
+            .push(Button::new("A").style(|s| s.button_style(ButtonStyle::Flat)))
+            .into();
+        let new: Widget<()> = Column::new()
+            .push(Button::new("B").style(|s| s.button_style(ButtonStyle::Flat)))
+            .into();
+        let mut tree = NodeTree::new();
+        let mut ops = FakeOps::default();
+        tree.reconcile_with(root, None, &old, None, &mut ops);
+        tree.reconcile_with(root, Some(&old), &new, None, &mut ops);
+        assert!(ops.destroyed.is_empty());
+        let handles: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter(|n| n.owns_hwnd)
+            .map(|n| n.hwnd.0 as isize)
+            .collect();
+        assert_eq!(handles, vec![1]);
     }
 }

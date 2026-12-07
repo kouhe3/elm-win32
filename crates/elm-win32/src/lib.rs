@@ -51,6 +51,7 @@
 //! [taffy]: https://github.com/DioxusLabs/taffy
 
 pub mod layout;
+pub mod menu;
 pub mod program;
 pub mod reconciler;
 pub mod runtime;
@@ -60,12 +61,13 @@ pub mod widgets;
 pub mod wndproc;
 
 pub use layout::{Align, Edges, LayoutEngine, LayoutStyle, Length};
+pub use menu::{Menu, MenuItem};
 pub use program::{Cmd, Program, WindowConfig};
 pub use style::{
     ButtonStyle, CheckBoxStyle, Color, ComboBoxStyle, DateTimeFormat, EditStyle, Style,
 };
 pub use widget::{
-    Button, CheckBox, Column, ComboBox, ComboBoxEx, DateTime, GroupBox, Header, KeyExt, Label,
-    ListBox, RadioButton, Rect, Row, TabControl, TextEdit, ToggleHandler, Toolbar, Trackbar,
-    Widget,
+    Button, CheckBox, Column, ComboBox, ComboBoxEx, DateTime, GroupBox, Header, Image, KeyExt,
+    Label, ListBox, ListView, ProgressBar, RadioButton, Rect, RichEdit, Row, ScrollBar, StatusBar,
+    TabControl, TextEdit, ToggleHandler, Toolbar, Trackbar, TreeNode, TreeView, UpDown, Widget,
 };

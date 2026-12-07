@@ -43,7 +43,7 @@ pub(crate) fn create_comboex_hwnd(
             WC_COMBOBOXEXW,
             w!(""),
             WINDOW_STYLE(
-                WS_CHILD.0 | WS_VISIBLE.0 | WS_VSCROLL.0 | 0x0003u32, /* CBS_DROPDOWNLIST */
+                WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | WS_VSCROLL.0 | 0x0003u32, /* CBS_DROPDOWNLIST */
             ),
             0,
             0,
@@ -72,6 +72,18 @@ pub(crate) fn get_selected_index(hwnd: HWND) -> usize {
     if ret.0 >= 0 { ret.0 as usize } else { 0 }
 }
 
+fn apply_selection(hwnd: HWND, selected: Option<usize>) {
+    let idx = selected.map(|i| i as isize).unwrap_or(-1);
+    unsafe {
+        SendMessageW(
+            hwnd,
+            CB_SETCURSEL,
+            Some(WPARAM(idx as usize)),
+            Some(LPARAM(0)),
+        );
+    }
+}
+
 pub(crate) fn update_comboex_hwnd<Msg>(hwnd: HWND, old: &Widget<Msg>, new: &Widget<Msg>) {
     let (old_items, old_selected, new_items, new_selected) = match (old, new) {
         (
@@ -93,12 +105,8 @@ pub(crate) fn update_comboex_hwnd<Msg>(hwnd: HWND, old: &Widget<Msg>, new: &Widg
             let _ = SendMessageW(hwnd, CB_RESETCONTENT, Some(WPARAM(0)), Some(LPARAM(0)));
         }
         add_items(hwnd, new_items);
-    }
-    if old_selected != *new_selected
-        && let Some(selected) = new_selected
-    {
-        unsafe {
-            SendMessageW(hwnd, CB_SETCURSEL, Some(WPARAM(*selected)), Some(LPARAM(0)));
-        }
+        apply_selection(hwnd, *new_selected);
+    } else if old_selected != *new_selected {
+        apply_selection(hwnd, *new_selected);
     }
 }

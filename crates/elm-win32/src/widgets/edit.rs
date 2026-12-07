@@ -7,7 +7,7 @@ use windows::core::*;
 pub(crate) fn create_edit_hwnd(parent: HWND, text: &str, edit_style: u32) -> Result<HWND> {
     let hinstance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
     let text_h = HSTRING::from(text);
-    let mut ws = WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_BORDER.0 | edit_style);
+    let mut ws = WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | WS_BORDER.0 | edit_style);
     if edit_style & 0x0004 != 0 {
         ws = WINDOW_STYLE(ws.0 | WS_VSCROLL.0 | ES_WANTRETURN as u32 | ES_AUTOVSCROLL as u32);
     }

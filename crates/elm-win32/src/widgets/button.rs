@@ -5,7 +5,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
 pub(crate) fn create_button_hwnd(parent: HWND, text: &str, bs_style: u32) -> Result<HWND> {
-    let style = WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | bs_style);
+    let style = WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | bs_style);
     let hinstance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
     let text_h = HSTRING::from(text);
     unsafe {

@@ -97,22 +97,24 @@ impl Program for App {
                             .push(Label::new("Button"))
                             .push(
                                 Row::new()
-                                    .spacing(6.0)
+                                    .spacing(4.0)
                                     .push(
                                         Button::new("+1")
                                             .on_click(Msg::CounterIncrement)
-                                            .width(56.0),
+                                            .width(48.0),
                                     )
                                     .push(
                                         Button::new("-1")
                                             .on_click(Msg::CounterDecrement)
-                                            .width(56.0),
+                                            .width(48.0),
                                     )
                                     .push(
                                         Button::new("Flat")
-                                            .width(56.0)
+                                            .width(48.0)
                                             .style(|s| s.button_style(ButtonStyle::Flat)),
-                                    ),
+                                    )
+                                    .push(Button::new("Disabled").enabled(false).width(66.0))
+                                    .push(Button::new("Hidden").visible(false).width(48.0)),
                             )
                             .push(Label::new("TextEdit"))
                             .push(

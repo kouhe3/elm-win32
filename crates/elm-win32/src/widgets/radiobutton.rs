@@ -4,7 +4,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
-const BASE_STYLE: u32 = WS_CHILD.0 | WS_VISIBLE.0 | 0x0009; // BS_AUTORADIOBUTTON
+const BASE_STYLE: u32 = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | 0x0009; // BS_AUTORADIOBUTTON
 const GROUP_STYLE: u32 = 0x20000; // WS_GROUP
 
 pub(crate) fn create_radiobutton_hwnd(

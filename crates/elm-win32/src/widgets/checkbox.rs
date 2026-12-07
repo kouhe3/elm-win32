@@ -10,7 +10,7 @@ pub(crate) fn create_checkbox_hwnd(
     check_state: i32,
     cb_style: u32,
 ) -> Result<HWND> {
-    let style = WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | cb_style);
+    let style = WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | cb_style);
     let hinstance = unsafe { HINSTANCE(GetModuleHandleW(None)?.0) };
     let text_h = HSTRING::from(text);
     let hwnd = unsafe {
