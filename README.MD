@@ -115,6 +115,8 @@ cargo run -p gallery --bin perform
 
 ## 文档
 
+`Cmd::open_file(title, &[("文本文件", "*.txt;*.log")], Msg::Picked)` 打开单选文件对话框。结果为 `Ok(Some(path))`（选中）、`Ok(None)`（取消）或 `Err(code)`（Win32 对话框错误）。运行 `cargo run -p gallery --bin open_file`，按 Ctrl+O 打开 UTF-8 文本；读取在后台进行，取消或读取失败保留原内容。
+
 `Cmd::confirm(title, text, Msg::Confirmed)` 打开当前窗口的原生确认框。确定返回 `true`，取消、Esc 和关闭按钮返回 `false`。运行 `cargo run -p gallery --bin confirm` 体验关闭前确认。
 
 ```bash

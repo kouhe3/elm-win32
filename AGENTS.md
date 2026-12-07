@@ -163,7 +163,7 @@ controls share boundaries.
 
 ## Testing & QA
 
-- Unit tests live in inline `#[cfg(test)] mod tests`; doctests live in public API docs. No `tests/` directory, benches, or tests in `examples/`.
+- Unit tests live in inline `#[cfg(test)] mod tests`; doctests live in public API docs. The `open_file` example also tests viewer state transitions.
   - `layout.rs` — flex math, spacing/padding/nesting, fixed sizes not double-scaled at high DPI.
   - `program.rs` — `Cmd`/`Program` behavior, worker wake-up through a real message-only HWND, and DPI helpers (`font_px`, `physical_size`).
   - `reconciler.rs` — fake `NativeOps` backend: reuse, reorder, insert/delete, recycled HWND values, type/style remounts, duplicate-key panic.
@@ -174,5 +174,6 @@ controls share boundaries.
 - Style to copy: build a `Widget<Msg>` tree, call the engine/`NodeTree` directly, assert on observable outputs (`Rect`s, handle lists, `ops.destroyed`), and comment the arithmetic when asserting geometry.
 - In a dedicated interactive Windows session, run `cargo test -p elm-win32 --lib keyed_reorder_preserves_native_edit_focus_and_caret -- --ignored` to verify focus and caret retention on keyed reorder. The test sets native focus and is excluded from default runs.
 - In a dedicated interactive Windows session, run `cargo test -p elm-win32 --lib ctrl_s_reaches_update_with_edit_focused -- --ignored` to verify shortcut delivery with `SendInput`. The test requires the test window to be foreground and is excluded from default runs.
+- In a dedicated interactive Windows session, run `cargo test -p elm-win32 --lib native_file_picker_selects_unicode_path_and_cancels -- --ignored` to verify native file selection and cancellation.
 - **Rendering, Tab navigation, DPI-change relayout, and native state sync outside the cases above still need manual verification.** Run the relevant gallery binaries and observe their behavior.
 - For a change here, the minimal gate is the four CI commands above; a widget/UI change additionally needs a gallery smoke run.

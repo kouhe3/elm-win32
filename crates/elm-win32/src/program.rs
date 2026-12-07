@@ -4,6 +4,8 @@ use crate::style::KeyCombination;
 use crate::widget::Widget;
 use crate::wndproc::wndproc;
 use std::mem;
+use std::path::PathBuf;
+use std::result::Result;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::{
     CLEARTYPE_QUALITY, CreateFontIndirectW, DEFAULT_CHARSET, HFONT, LOGFONTW,
@@ -40,6 +42,12 @@ pub enum Effect<Msg> {
         title: String,
         text: String,
         on_result: fn(bool) -> Msg,
+    },
+    /// Select one existing file with a native dialog.
+    OpenFile {
+        title: String,
+        filters: Vec<u16>,
+        on_result: fn(Result<Option<PathBuf>, u32>) -> Msg,
     },
     /// Run a closure on a worker thread and deliver the message it returns.
     ///
@@ -175,6 +183,26 @@ impl<Msg> Cmd<Msg> {
         Self::effect(Effect::Confirm {
             title: title.into(),
             text: text.into(),
+            on_result,
+        })
+    }
+
+    /// Open an owned, single-selection dialog for an existing file.
+    ///
+    /// Each filter is a `(label, pattern)` pair, such as `("Text", "*.txt;*.log")`.
+    /// The callback receives `Ok(Some(path))`, `Ok(None)` on cancellation, or
+    /// `Err(code)` with a Win32 common-dialog error code. No file is read.
+    ///
+    /// # Panics
+    /// Panics if a filter label or pattern is empty or contains a NUL.
+    pub fn open_file(
+        title: &str,
+        filters: &[(&str, &str)],
+        on_result: fn(Result<Option<PathBuf>, u32>) -> Msg,
+    ) -> Self {
+        Self::effect(Effect::OpenFile {
+            title: title.into(),
+            filters: crate::file_dialog::encode_filters(filters),
             on_result,
         })
     }
@@ -656,9 +684,17 @@ fn apply_effect<Msg: Clone + Send + 'static>(
         };
         assert_ne!(result.0, 0, "MessageBoxW failed");
         let msg = on_result(result == IDOK);
-        unsafe { &mut *runtime }.pending_msgs.push(msg);
-        unsafe { PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0)) }
-            .expect("wake message loop after confirmation");
+        queue_modal_result(hwnd, unsafe { &mut *runtime }, msg);
+        return false;
+    }
+    if let Effect::OpenFile {
+        title,
+        filters,
+        on_result,
+    } = effect
+    {
+        let msg = on_result(crate::file_dialog::open_file(hwnd, &title, &filters));
+        queue_modal_result(hwnd, unsafe { &mut *runtime }, msg);
         return false;
     }
     let runtime = unsafe { &mut *runtime };
@@ -726,8 +762,14 @@ fn apply_effect<Msg: Clone + Send + 'static>(
             runtime.spawn_perform(work);
             false
         }
-        Effect::Confirm { .. } => unreachable!(),
+        Effect::Confirm { .. } | Effect::OpenFile { .. } => unreachable!(),
     }
+}
+
+fn queue_modal_result<Msg: Clone>(hwnd: HWND, runtime: &mut Runtime<Msg>, msg: Msg) {
+    runtime.pending_msgs.push(msg);
+    unsafe { PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0)) }
+        .expect("wake message loop after modal dialog");
 }
 
 #[cfg(test)]

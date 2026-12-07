@@ -50,6 +50,7 @@
 //! [The Elm Architecture]: https://guide.elm-lang.org/architecture/
 //! [taffy]: https://github.com/DioxusLabs/taffy
 
+mod file_dialog;
 mod layout;
 mod menu;
 mod program;
