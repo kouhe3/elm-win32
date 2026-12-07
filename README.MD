@@ -115,6 +115,8 @@ cargo run -p gallery --bin perform
 
 ## 文档
 
+`Cmd::confirm(title, text, Msg::Confirmed)` 打开当前窗口的原生确认框。确定返回 `true`，取消、Esc 和关闭按钮返回 `false`。运行 `cargo run -p gallery --bin confirm` 体验关闭前确认。
+
 ```bash
 cargo doc -p elm-win32 --no-deps --open
 ```

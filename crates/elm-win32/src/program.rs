@@ -35,6 +35,12 @@ pub enum Effect<Msg> {
     SetTimer { id: usize, ms: u32, msg: Msg },
     /// Remove the timer previously installed with this `id`.
     KillTimer(usize),
+    /// Show a modal confirmation and map its result to a message.
+    Confirm {
+        title: String,
+        text: String,
+        on_result: fn(bool) -> Msg,
+    },
     /// Run a closure on a worker thread and deliver the message it returns.
     ///
     /// The message travels through the message loop, so it is processed like
@@ -158,6 +164,19 @@ impl<Msg> Cmd<Msg> {
         Msg: Send + 'static,
     {
         Self::effect(Effect::Perform(Box::new(work)))
+    }
+
+    /// Show an OK/Cancel dialog owned by the application window.
+    ///
+    /// `on_result` receives `true` for OK and `false` for Cancel, Escape,
+    /// or closing the dialog. Cancel is the default button. The resulting
+    /// message is delivered to [`Program::update`] after the dialog closes.
+    pub fn confirm(title: &str, text: &str, on_result: fn(bool) -> Msg) -> Self {
+        Self::effect(Effect::Confirm {
+            title: title.into(),
+            text: text.into(),
+            on_result,
+        })
     }
 
     /// Split the command into its messages and effects.
@@ -504,7 +523,7 @@ fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
     let (mut model, init_cmd) = program.init();
     let (init_msgs, init_effects) = init_cmd.into_parts();
     for effect in init_effects {
-        let _ = apply_effect(effect, hwnd, &mut runtime);
+        let _ = apply_effect(effect, hwnd, runtime_ptr);
     }
     for msg in init_msgs {
         runtime.pending_msgs.push(msg);
@@ -555,7 +574,7 @@ fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
             let cmd = program.update(m, &mut model);
             let (msgs, effects) = cmd.into_parts();
             for effect in effects {
-                if apply_effect(effect, hwnd, &mut runtime) {
+                if apply_effect(effect, hwnd, runtime_ptr) {
                     forced_quit = true;
                     break;
                 }
@@ -617,8 +636,32 @@ fn match_shortcut<'a, Msg>(
 fn apply_effect<Msg: Clone + Send + 'static>(
     effect: Effect<Msg>,
     hwnd: HWND,
-    runtime: &mut Runtime<Msg>,
+    runtime: *mut Runtime<Msg>,
 ) -> bool {
+    // MessageBoxW pumps messages that can reenter wndproc. Do not borrow
+    // the runtime while the modal loop is running.
+    if let Effect::Confirm {
+        title,
+        text,
+        on_result,
+    } = effect
+    {
+        let result = unsafe {
+            MessageBoxW(
+                Some(hwnd),
+                &HSTRING::from(text.as_str()),
+                &HSTRING::from(title.as_str()),
+                MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2,
+            )
+        };
+        assert_ne!(result.0, 0, "MessageBoxW failed");
+        let msg = on_result(result == IDOK);
+        unsafe { &mut *runtime }.pending_msgs.push(msg);
+        unsafe { PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0)) }
+            .expect("wake message loop after confirmation");
+        return false;
+    }
+    let runtime = unsafe { &mut *runtime };
     match effect {
         Effect::SetTopmost(topmost) => {
             unsafe {
@@ -683,6 +726,7 @@ fn apply_effect<Msg: Clone + Send + 'static>(
             runtime.spawn_perform(work);
             false
         }
+        Effect::Confirm { .. } => unreachable!(),
     }
 }
 
@@ -874,6 +918,72 @@ mod tests {
             ShortcutApp.run(WindowConfig::new("Shortcut regression", 320.0, 160.0)),
             0,
             "Ctrl+S did not reach update"
+        );
+    }
+
+    #[test]
+    #[ignore = "opens native modal dialogs; run in an interactive Windows session"]
+    fn confirmation_delivers_native_dialog_results() {
+        const TITLE: PCWSTR = w!("elm-win32 confirmation regression");
+        const CASES: [(u32, WPARAM, bool); 4] = [
+            (WM_COMMAND, WPARAM(IDOK.0 as usize), true),
+            (WM_COMMAND, WPARAM(IDCANCEL.0 as usize), false),
+            (WM_KEYDOWN, WPARAM(27), false),
+            (WM_CLOSE, WPARAM(0), false),
+        ];
+
+        std::thread_local! {
+            static CASE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        }
+
+        unsafe extern "system" fn dismiss(_: HWND, _: u32, timer: usize, _: u32) {
+            if let Ok(dialog) = unsafe { FindWindowW(w!("#32770"), TITLE) } {
+                let (message, key, _) = CASE.with(|case| CASES[case.get()]);
+                unsafe {
+                    let _ = KillTimer(None, timer);
+                    let _ = PostMessageW(Some(dialog), message, key, LPARAM(0));
+                }
+            }
+        }
+
+        struct App;
+
+        impl Program for App {
+            type Model = usize;
+            type Msg = bool;
+
+            fn init(&self) -> (usize, Cmd<bool>) {
+                (0, confirm_case(0))
+            }
+
+            fn view(&self, _: &usize) -> Widget<bool> {
+                Widget::None
+            }
+
+            fn update(&self, accepted: bool, case: &mut usize) -> Cmd<bool> {
+                assert_eq!(accepted, CASES[*case].2, "dialog case {case}");
+                *case += 1;
+                if *case == CASES.len() {
+                    Cmd::quit(0)
+                } else {
+                    confirm_case(*case)
+                }
+            }
+        }
+
+        fn confirm_case(case: usize) -> Cmd<bool> {
+            CASE.with(|current| current.set(case));
+            assert_ne!(unsafe { SetTimer(None, 0, 10, Some(dismiss)) }, 0);
+            Cmd::confirm(
+                "elm-win32 confirmation regression",
+                "Discard changes?",
+                |ok| ok,
+            )
+        }
+
+        assert_eq!(
+            App.run(WindowConfig::new("Confirmation host", 320.0, 160.0)),
+            0
         );
     }
 
