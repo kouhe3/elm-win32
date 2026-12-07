@@ -108,13 +108,13 @@ cargo run --bin gallery
 cargo run -p gallery --bin scroll_view
 ```
 
-运行自绘图表示例；点击 **Rotate bars** 更新数据，调整窗口大小可以看到图表随布局重绘：
+运行自绘折线图示例；点击 **Rotate data** 更新数据，调整窗口大小可以看到图表随布局重绘：
 
 ```bash
 cargo run -p gallery --bin canvas
 ```
 
-`Canvas::new(move |paint| { … })` 从 `view` 捕获绘图数据，`paint.size()` 返回画布尺寸，`paint.fill_rect` 绘制实色矩形。每次绘制前会清理需要重绘的区域；画布本身不接收键盘焦点、不发出输入事件。
+`Canvas::new(move |paint| { … })` 从 `view` 捕获绘图数据。`paint.size()` 返回逻辑尺寸，`fill_rect` 绘制实色矩形，`stroke_line` 按逻辑线宽绘制线段，`draw_text` 用界面字体绘制透明背景的单行 Unicode 文本。每次绘制前会清理需要重绘的区域；画布本身不接收键盘焦点、不发出输入事件。
 
 运行后台任务示例（`init` 起工作线程，标签在消息到达后更新）：
 

@@ -15,27 +15,44 @@ impl Program for Chart {
         (INITIAL, Cmd::none())
     }
 
-    fn update(&self, _: Rotate, bars: &mut Self::Model) -> Cmd<Rotate> {
-        bars.rotate_right(1);
+    fn update(&self, _: Rotate, values: &mut Self::Model) -> Cmd<Rotate> {
+        values.rotate_right(1);
         Cmd::none()
     }
 
-    fn view(&self, bars: &Self::Model) -> Widget<Rotate> {
-        let bars = *bars;
+    fn view(&self, values: &Self::Model) -> Widget<Rotate> {
+        let values = *values;
         let chart = Canvas::new(move |paint| {
+            const MARGIN: f32 = 18.0;
+            const TOP: f32 = 42.0;
+            const MARKER: f32 = 6.0;
+            let ink = Color::rgb(37, 99, 235);
             let (width, height) = paint.size();
-            let slot = width / bars.len() as f32;
-            for (index, fraction) in bars.into_iter().enumerate() {
-                let bar_height = height * fraction;
+            paint.draw_text((MARGIN, 10.0), "趋势 / Trend", Color::BLACK);
+            let right = width - MARGIN;
+            let bottom = height - MARGIN;
+            if right <= MARGIN || bottom <= TOP {
+                return;
+            }
+            paint.stroke_line((MARGIN, bottom), (right, bottom), 1.0, Color::GRAY);
+            let points = values.map(|value| bottom - value * (bottom - TOP));
+            let dx = (right - MARGIN) / (points.len() - 1) as f32;
+            let mut previous = None;
+            for (index, y) in points.into_iter().enumerate() {
+                let x = MARGIN + index as f32 * dx;
+                if let Some(from) = previous {
+                    paint.stroke_line(from, (x, y), 2.0, ink);
+                }
                 paint.fill_rect(
                     Rect {
-                        x: (index as f32 + 0.15) * slot,
-                        y: height - bar_height,
-                        w: slot * 0.7,
-                        h: bar_height,
+                        x: x - MARKER / 2.0,
+                        y: y - MARKER / 2.0,
+                        w: MARKER,
+                        h: MARKER,
                     },
-                    Color::rgb(37, 99, 235),
+                    ink,
                 );
+                previous = Some((x, y));
             }
         });
         Column::new()
@@ -43,7 +60,7 @@ impl Program for Chart {
             .height(Length::Fill)
             .padding_all(16)
             .spacing(12)
-            .push(Button::new("Rotate bars").on_click(Rotate))
+            .push(Button::new("Rotate data").on_click(Rotate))
             .push(chart.width(Length::Fill).flex_grow(1.0))
             .into()
     }

@@ -3,10 +3,12 @@ use crate::widget::Widget;
 use std::fmt;
 use std::rc::Rc;
 use std::sync::Once;
-use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, COLOR_WINDOW, DC_BRUSH, EndPaint, FillRect, GetStockObject, GetSysColorBrush,
-    HBRUSH, HDC, InvalidateRect, PAINTSTRUCT, SetDCBrushColor,
+    BeginPaint, COLOR_WINDOW, CreatePen, DC_BRUSH, DeleteObject, EndPaint, FillRect,
+    GetStockObject, GetSysColorBrush, HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, PAINTSTRUCT,
+    PS_SOLID, Polyline, SelectObject, SetBkMode, SetDCBrushColor, SetTextColor, TRANSPARENT,
+    TextOutW,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -38,14 +40,62 @@ impl CanvasContext {
             let _ = FillRect(self.dc, &rect, HBRUSH(GetStockObject(DC_BRUSH).0));
         }
     }
+
+    /// Draw a solid segment with a width in logical pixels. Nonpositive or
+    /// nonfinite widths draw nothing; positive widths use at least one device pixel.
+    pub fn stroke_line(&self, from: (f32, f32), to: (f32, f32), width: f32, color: Color) {
+        if !width.is_finite() || width <= 0.0 {
+            return;
+        }
+        let point = |(x, y)| POINT {
+            x: device_pixel(x, self.scale),
+            y: device_pixel(y, self.scale),
+        };
+        let width = device_pixel(width, self.scale).max(1);
+        unsafe {
+            let pen = CreatePen(PS_SOLID, width, COLORREF(color.to_colorref()));
+            if !pen.is_invalid() {
+                let pen = HGDIOBJ(pen.0);
+                let previous = SelectObject(self.dc, pen);
+                if !previous.is_invalid() {
+                    let _ = Polyline(self.dc, &[point(from), point(to)]);
+                    let _ = SelectObject(self.dc, previous);
+                }
+                let _ = DeleteObject(pen);
+            }
+        }
+    }
+
+    /// Draw a single line of Unicode text at its top-left position in the UI
+    /// font. Text is clipped by the paint region and does not fill its background.
+    pub fn draw_text(&self, position: (f32, f32), text: &str, color: Color) {
+        if text.is_empty() {
+            return;
+        }
+        let text: Vec<_> = text.encode_utf16().collect();
+        unsafe {
+            let _ = SetBkMode(self.dc, TRANSPARENT);
+            let _ = SetTextColor(self.dc, COLORREF(color.to_colorref()));
+            let _ = TextOutW(
+                self.dc,
+                device_pixel(position.0, self.scale),
+                device_pixel(position.1, self.scale),
+                &text,
+            );
+        }
+    }
+}
+
+fn device_pixel(value: f32, scale: f32) -> i32 {
+    (value * scale).round() as i32
 }
 
 fn device_rect(rect: Rect, scale: f32) -> RECT {
     RECT {
-        left: (rect.x * scale).round() as i32,
-        top: (rect.y * scale).round() as i32,
-        right: ((rect.x + rect.w) * scale).round() as i32,
-        bottom: ((rect.y + rect.h) * scale).round() as i32,
+        left: device_pixel(rect.x, scale),
+        top: device_pixel(rect.y, scale),
+        right: device_pixel(rect.x + rect.w, scale),
+        bottom: device_pixel(rect.y + rect.h, scale),
     }
 }
 
@@ -66,6 +116,12 @@ impl fmt::Debug for CanvasDraw {
     }
 }
 
+struct CanvasState {
+    draw: CanvasDraw,
+    // The runtime owns this font, just as it does for native controls.
+    font: HFONT,
+}
+
 pub(crate) fn create_canvas_hwnd(parent: HWND, draw: &CanvasDraw) -> Result<HWND> {
     static REGISTER: Once = Once::new();
     REGISTER.call_once(|| unsafe {
@@ -82,8 +138,11 @@ pub(crate) fn create_canvas_hwnd(parent: HWND, draw: &CanvasDraw) -> Result<HWND
         );
     });
     let hwnd = super::create_child(parent, CLASS, "", WS_CLIPSIBLINGS.0, 0, 0)?;
-    let draw = Box::into_raw(Box::new(draw.clone()));
-    unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, draw as isize) };
+    let state = Box::into_raw(Box::new(CanvasState {
+        draw: draw.clone(),
+        font: HFONT::default(),
+    }));
+    unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, state as isize) };
     Ok(hwnd)
 }
 
@@ -93,8 +152,8 @@ pub(crate) fn update_canvas_hwnd<Msg>(hwnd: HWND, old: &Widget<Msg>, new: &Widge
     };
     if !Rc::ptr_eq(&old.0, &new.0) {
         unsafe {
-            let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut CanvasDraw;
-            let old = state.replace(new.clone());
+            let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut CanvasState;
+            let old = std::mem::replace(&mut (*state).draw, new.clone());
             let _ = InvalidateRect(Some(hwnd), None, false);
             drop(old);
         }
@@ -115,26 +174,46 @@ unsafe extern "system" fn canvas_wndproc(
                 let mut client = RECT::default();
                 if !dc.is_invalid() && GetClientRect(hwnd, &mut client).is_ok() {
                     let _ = FillRect(dc, &client, GetSysColorBrush(COLOR_WINDOW));
-                    let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const CanvasDraw;
-                    if let Some(draw) = state.as_ref().cloned() {
+                    let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const CanvasState;
+                    if let Some(state) = state.as_ref() {
+                        let draw = state.draw.clone();
+                        let font = state.font;
+                        let previous = if font.is_invalid() {
+                            HGDIOBJ::default()
+                        } else {
+                            SelectObject(dc, HGDIOBJ(font.0))
+                        };
                         let scale = GetDpiForWindow(hwnd) as f32 / LOGICAL_DPI;
                         (draw.0)(&CanvasContext {
                             dc,
                             scale,
                             size: (client.right as f32 / scale, client.bottom as f32 / scale),
                         });
+                        if !previous.is_invalid() {
+                            let _ = SelectObject(dc, previous);
+                        }
                     }
                 }
                 let _ = EndPaint(hwnd, &paint);
                 LRESULT(0)
             }
             WM_ERASEBKGND => LRESULT(1),
+            WM_SETFONT => {
+                let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut CanvasState;
+                if let Some(state) = state.as_mut() {
+                    state.font = HFONT(wparam.0 as *mut _);
+                    if lparam.0 & 0xffff != 0 {
+                        let _ = InvalidateRect(Some(hwnd), None, false);
+                    }
+                }
+                LRESULT(0)
+            }
             WM_SIZE | WM_DPICHANGED_AFTERPARENT => {
                 let _ = InvalidateRect(Some(hwnd), None, false);
                 DefWindowProcW(hwnd, msg, wparam, lparam)
             }
             WM_NCDESTROY => {
-                let state = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) as *mut CanvasDraw;
+                let state = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) as *mut CanvasState;
                 if !state.is_null() {
                     drop(Box::from_raw(state));
                 }
