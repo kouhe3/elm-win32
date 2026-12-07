@@ -69,8 +69,9 @@ pub use style::{
     Style,
 };
 pub use widget::{
-    Button, CheckBox, Column, ComboBox, ComboBoxEx, DateTime, GroupBox, Header, HotKey, Image,
-    IpAddress, KeyExt, Label, ListBox, ListView, MonthCalendar, ProgressBar, RadioButton, Rect,
-    RichEdit, Row, ScrollBar, ScrollView, StatusBar, SysLink, TabControl, TextEdit, ToggleHandler,
-    Toolbar, Trackbar, TreeNode, TreeView, UpDown, Widget,
+    Button, Canvas, CheckBox, Column, ComboBox, ComboBoxEx, DateTime, GroupBox, Header, HotKey,
+    Image, IpAddress, KeyExt, Label, ListBox, ListView, MonthCalendar, ProgressBar, RadioButton,
+    Rect, RichEdit, Row, ScrollBar, ScrollView, StatusBar, SysLink, TabControl, TextEdit,
+    ToggleHandler, Toolbar, Trackbar, TreeNode, TreeView, UpDown, Widget,
 };
+pub use widgets::canvas::{CanvasContext, CanvasDraw};

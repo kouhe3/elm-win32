@@ -4,6 +4,7 @@
 //! native controls instead of recreating them.
 
 use crate::style::{Align, Edges, KeyCombination, LayoutStyle, Length, Style};
+use crate::widgets::canvas::{CanvasContext, CanvasDraw};
 use std::rc::Rc;
 
 pub use crate::style::Rect;
@@ -337,6 +338,15 @@ pub enum Widget<Msg> {
         visible: bool,
         tooltip: Option<String>,
     },
+    /// Custom-drawn surface, built by [`Canvas`].
+    Canvas {
+        draw: CanvasDraw,
+        bounds: Rect,
+        layout: LayoutStyle,
+        enabled: bool,
+        visible: bool,
+        tooltip: Option<String>,
+    },
     /// Hot-key editor, built by [`HotKey`].
     HotKey {
         hotkey: Option<KeyCombination>,
@@ -436,6 +446,7 @@ impl_key_ext!(
     Toolbar,
     Trackbar,
     ScrollView,
+    Canvas,
     MonthCalendar,
     HotKey,
     IpAddress,
@@ -633,6 +644,7 @@ impl<Msg> Widget<Msg> {
             | Widget::TreeView { bounds, .. }
             | Widget::RichEdit { bounds, .. }
             | Widget::Image { bounds, .. }
+            | Widget::Canvas { bounds, .. }
             | Widget::MonthCalendar { bounds, .. }
             | Widget::HotKey { bounds, .. }
             | Widget::IpAddress { bounds, .. }
@@ -673,6 +685,7 @@ impl<Msg> Widget<Msg> {
             | Widget::TreeView { layout, .. }
             | Widget::RichEdit { layout, .. }
             | Widget::Image { layout, .. }
+            | Widget::Canvas { layout, .. }
             | Widget::MonthCalendar { layout, .. }
             | Widget::HotKey { layout, .. }
             | Widget::IpAddress { layout, .. }
@@ -707,6 +720,7 @@ impl<Msg> Widget<Msg> {
             | Widget::TreeView { enabled, .. }
             | Widget::RichEdit { enabled, .. }
             | Widget::Image { enabled, .. }
+            | Widget::Canvas { enabled, .. }
             | Widget::MonthCalendar { enabled, .. }
             | Widget::HotKey { enabled, .. }
             | Widget::IpAddress { enabled, .. }
@@ -745,6 +759,7 @@ impl<Msg> Widget<Msg> {
             | Widget::TreeView { visible, .. }
             | Widget::RichEdit { visible, .. }
             | Widget::Image { visible, .. }
+            | Widget::Canvas { visible, .. }
             | Widget::MonthCalendar { visible, .. }
             | Widget::HotKey { visible, .. }
             | Widget::IpAddress { visible, .. }
@@ -782,6 +797,7 @@ impl<Msg> Widget<Msg> {
             | Widget::TreeView { tooltip, .. }
             | Widget::RichEdit { tooltip, .. }
             | Widget::Image { tooltip, .. }
+            | Widget::Canvas { tooltip, .. }
             | Widget::MonthCalendar { tooltip, .. }
             | Widget::HotKey { tooltip, .. }
             | Widget::IpAddress { tooltip, .. }
@@ -2332,6 +2348,42 @@ impl<Msg> From<Image<Msg>> for Widget<Msg> {
     }
 }
 
+/// A custom-drawn leaf backed by a native child window.
+///
+/// Capture any state needed for drawing from `Program::view`. The callback
+/// runs during painting on the UI thread, not on every call to `view`, and
+/// may be called again when Windows exposes the surface. It should only draw
+/// and must not panic. The surface does not take keyboard focus or emit input.
+pub struct Canvas<Msg> {
+    draw: CanvasDraw,
+    style: Style,
+    _phantom: std::marker::PhantomData<fn(Msg)>,
+}
+
+impl<Msg> Canvas<Msg> {
+    /// Draw onto a surface cleared to the system window background color.
+    pub fn new(draw: impl Fn(&CanvasContext) + 'static) -> Self {
+        Self {
+            draw: CanvasDraw::new(draw),
+            style: Style::new(),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+}
+
+impl<Msg> From<Canvas<Msg>> for Widget<Msg> {
+    fn from(canvas: Canvas<Msg>) -> Self {
+        Widget::Canvas {
+            draw: canvas.draw,
+            bounds: canvas.style.bounds,
+            layout: canvas.style.layout,
+            enabled: canvas.style.enabled,
+            visible: canvas.style.visible,
+            tooltip: canvas.style.tooltip,
+        }
+    }
+}
+
 /// Month calendar (`SysMonthCal32`).
 ///
 /// [`value`](MonthCalendar::value) selects a date for this render; clicking a
@@ -2561,6 +2613,7 @@ leaf_builder!(
     TreeView,
     RichEdit,
     Image,
+    Canvas,
     MonthCalendar,
     HotKey,
     IpAddress,

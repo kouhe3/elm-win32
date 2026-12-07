@@ -1,4 +1,5 @@
 pub mod button;
+pub(crate) mod canvas;
 pub mod checkbox;
 pub mod combobox;
 pub mod comboex;
@@ -227,6 +228,7 @@ fn create_hwnd_inner<Msg>(
         Widget::Image {
             path, image_style, ..
         } => image::create_image_hwnd(parent, path, *image_style)?,
+        Widget::Canvas { draw, .. } => canvas::create_canvas_hwnd(parent, draw)?,
         Widget::MonthCalendar { value, .. } => {
             monthcalendar::create_monthcalendar_hwnd(parent, *value)?
         }
@@ -309,6 +311,7 @@ pub(crate) fn update_hwnd<Msg>(hwnd: HWND, old: &Widget<Msg>, new: &Widget<Msg>)
         TreeView => treeview::update_treeview_hwnd,
         RichEdit => richedit::update_richedit_hwnd,
         Image => image::update_image_hwnd,
+        Canvas => canvas::update_canvas_hwnd,
         MonthCalendar => monthcalendar::update_monthcalendar_hwnd,
         HotKey => hotkey::update_hotkey_hwnd,
         IpAddress => ipaddress::update_ipaddress_hwnd,

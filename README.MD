@@ -14,6 +14,7 @@
 - 🪟 **Win32 原生控件（26 种）**：Button, Label, TextEdit, RichEdit, CheckBox, RadioButton, ListBox, ComboBox, ComboBoxEx, ListView, TreeView, DateTime, MonthCalendar, Header, TabControl, Toolbar, Trackbar, ProgressBar, StatusBar, ScrollBar, UpDown, HotKey, IpAddress, SysLink, GroupBox, Image。
 - 💬 **工具提示**：任意控件 `.tooltip("…")`，由运行时共享的 `tooltips_class32` 窗口显示。
 - 📜 **可滚动容器**：`ScrollView` 以原生子窗口做视口，超出部分自动裁剪，滚轮与滚动条由运行时驱动。
+- 🎨 **自绘画布**：`Canvas` 用原生子窗口绘制图表等内容，绘制回调使用控件内的逻辑像素坐标。
 - ⌨️ **键盘焦点**：可聚焦控件带 `WS_TABSTOP`，窗口使用 `IsDialogMessage`，Tab / 方向键在控件间导航，启动时焦点落在第一个可见且启用控件上。
 - 🚦 **enabled / visible**：`.enabled(false)` 禁用控件；`.visible(false)` 隐藏控件并保留布局槽位（需要不占位时返回 `Widget::None`）。
 - 🔧 **样式变化自动重建**：创建期原生样式（`BS_*`/`CBS_*`/`ES_*`/`DTS_*`/`TCS_*` 等）变化时，自动销毁并重建对应控件。
@@ -106,6 +107,14 @@ cargo run --bin gallery
 ```bash
 cargo run -p gallery --bin scroll_view
 ```
+
+运行自绘图表示例；点击 **Rotate bars** 更新数据，调整窗口大小可以看到图表随布局重绘：
+
+```bash
+cargo run -p gallery --bin canvas
+```
+
+`Canvas::new(move |paint| { … })` 从 `view` 捕获绘图数据，`paint.size()` 返回画布尺寸，`paint.fill_rect` 绘制实色矩形。每次绘制前会清理需要重绘的区域；画布本身不接收键盘焦点、不发出输入事件。
 
 运行后台任务示例（`init` 起工作线程，标签在消息到达后更新）：
 
