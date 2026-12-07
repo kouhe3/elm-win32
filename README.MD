@@ -19,6 +19,7 @@
 - 🔧 **样式变化自动重建**：创建期原生样式（`BS_*`/`CBS_*`/`ES_*`/`DTS_*`/`TCS_*` 等）变化时，自动销毁并重建对应控件。
 - 🎛 **受控选中与日期**：ListBox / ComboBox / ComboBoxEx / ListView / TreeView / TabControl 支持声明式选中，DateTime 支持声明式日期值；列表内容变化时选中不再丢失。
 - 🧭 **菜单栏**：`Program::menu` 返回声明式 `Menu`，支持子菜单、分隔符和 `&` 助记符。
+- **应用内快捷键**：实现 `Program::shortcuts`，例如返回 `vec![(KeyCombination::new(b'S', 2), Msg::Save)]` 绑定 Ctrl+S。修饰键须精确匹配，长按不重复触发；快捷键优先于聚焦控件处理。
 - 🧵 **后台任务**：`Cmd::perform` 在工作线程执行闭包，返回的消息经消息循环回到 `update`，不阻塞界面（要求 `Msg: Send`）。
 - ⚡ **响应式自适应**：窗口缩放（`WM_SIZE`）与系统 DPI 变更（`WM_DPICHANGED`）自动重新解算布局。
 

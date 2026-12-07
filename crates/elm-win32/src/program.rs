@@ -1,5 +1,6 @@
 use crate::menu::Menu;
 use crate::runtime::{Runtime, RuntimeHandle};
+use crate::style::KeyCombination;
 use crate::widget::Widget;
 use crate::wndproc::wndproc;
 use std::mem;
@@ -12,7 +13,9 @@ use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, GetDpiForWindow,
     SetProcessDpiAwarenessContext,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, SetFocus};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, IsWindowEnabled, SetFocus, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
@@ -343,6 +346,16 @@ pub trait Program: Sized {
         Menu::new()
     }
 
+    /// Bind application-local shortcuts to messages. Called once at startup.
+    ///
+    /// For example, `(KeyCombination::new(b'S', 2), Msg::Save)` binds Ctrl+S.
+    /// Modifiers must match exactly; the first duplicate wins. A held key
+    /// does not trigger repeatedly. Matching key-down events are consumed
+    /// before normal control input and Tab navigation.
+    fn shortcuts(&self) -> Vec<(KeyCombination, Self::Msg)> {
+        Vec::new()
+    }
+
     /// Run the program until the window closes, returning its exit code.
     fn run(self, config: WindowConfig) -> i32 {
         launch(self, config)
@@ -503,6 +516,8 @@ fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
     runtime.render(&tree, &menu);
     focus_first_control(hwnd);
 
+    let shortcuts = program.shortcuts();
+
     // Message loop
     let mut msg = MSG::default();
     let exit_code;
@@ -513,7 +528,11 @@ fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
             break;
         }
 
-        if unsafe { IsDialogMessageW(hwnd, &msg) }.as_bool() {
+        if let Some(action) = match_shortcut(hwnd, &msg, &shortcuts) {
+            if msg.lParam.0 & (1 << 30) == 0 {
+                runtime.pending_msgs.push(action.clone());
+            }
+        } else if unsafe { IsDialogMessageW(hwnd, &msg) }.as_bool() {
             // The dialog manager consumed a navigation key (Tab and the
             // arrow keys inside a radio group) and already dispatched it to
             // the focused control.
@@ -570,6 +589,29 @@ fn launch<P: Program>(program: P, config: WindowConfig) -> i32 {
     }
 
     exit_code
+}
+
+fn match_shortcut<'a, Msg>(
+    root: HWND,
+    msg: &MSG,
+    shortcuts: &'a [(KeyCombination, Msg)],
+) -> Option<&'a Msg> {
+    if shortcuts.is_empty()
+        || !matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN)
+        || (msg.hwnd != root && !unsafe { IsChild(root, msg.hwnd) }.as_bool())
+    {
+        return None;
+    }
+
+    let down = |key| unsafe { GetKeyState(i32::from(key)) < 0 };
+    let modifiers = u8::from(down(VK_MENU.0))
+        | (u8::from(down(VK_CONTROL.0)) << 1)
+        | (u8::from(down(VK_SHIFT.0)) << 2)
+        | (u8::from(down(VK_LWIN.0) || down(VK_RWIN.0)) << 3);
+    shortcuts.iter().find_map(|(key, action)| {
+        (usize::from(key.virtual_key) == msg.wParam.0 && key.modifiers == modifiers)
+            .then_some(action)
+    })
 }
 
 fn apply_effect<Msg: Clone + Send + 'static>(
@@ -749,6 +791,90 @@ mod tests {
         assert!(woke, "background result did not wake the Win32 queue");
         assert_eq!(runtime.pending_msgs.len(), 1);
         assert_ne!(runtime.pending_msgs[0], ui_thread);
+    }
+
+    #[test]
+    #[ignore = "injects keyboard input; run in a dedicated Windows session"]
+    fn ctrl_s_reaches_update_with_edit_focused() {
+        use crate::TextEdit;
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            GetActiveWindow, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+            SendInput, VIRTUAL_KEY, VK_LCONTROL,
+        };
+
+        #[derive(Clone)]
+        enum ShortcutMsg {
+            Save,
+            Timeout,
+        }
+
+        struct ShortcutApp;
+
+        impl Program for ShortcutApp {
+            type Model = ();
+            type Msg = ShortcutMsg;
+
+            fn init(&self) -> ((), Cmd<ShortcutMsg>) {
+                ((), Cmd::set_timer(1, 2000, ShortcutMsg::Timeout))
+            }
+
+            fn view(&self, _: &()) -> Widget<ShortcutMsg> {
+                TextEdit::new("editable").into()
+            }
+
+            fn shortcuts(&self) -> Vec<(KeyCombination, ShortcutMsg)> {
+                // This hook runs after the initial render and focus setup.
+                let hwnd = unsafe { GetActiveWindow() };
+                assert!(!hwnd.0.is_null());
+                assert_eq!(unsafe { GetForegroundWindow() }, hwnd);
+                assert!(unsafe {
+                    IsChild(
+                        hwnd,
+                        windows::Win32::UI::Input::KeyboardAndMouse::GetFocus(),
+                    )
+                    .as_bool()
+                });
+                let key = |w_vk, up| INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    Anonymous: INPUT_0 {
+                        ki: KEYBDINPUT {
+                            wVk: w_vk,
+                            dwFlags: if up {
+                                KEYEVENTF_KEYUP
+                            } else {
+                                Default::default()
+                            },
+                            ..Default::default()
+                        },
+                    },
+                };
+                let s = VIRTUAL_KEY(u16::from(b'S'));
+                let input = [
+                    key(VK_LCONTROL, false),
+                    key(s, false),
+                    key(s, true),
+                    key(VK_LCONTROL, true),
+                ];
+                assert_eq!(
+                    unsafe { SendInput(&input, size_of::<INPUT>() as i32) },
+                    input.len() as u32
+                );
+                vec![(KeyCombination::new(b'S', 2), ShortcutMsg::Save)]
+            }
+
+            fn update(&self, msg: ShortcutMsg, _: &mut ()) -> Cmd<ShortcutMsg> {
+                Cmd::quit(match msg {
+                    ShortcutMsg::Save => 0,
+                    ShortcutMsg::Timeout => 1,
+                })
+            }
+        }
+
+        assert_eq!(
+            ShortcutApp.run(WindowConfig::new("Shortcut regression", 320.0, 160.0)),
+            0,
+            "Ctrl+S did not reach update"
+        );
     }
 
     #[test]
