@@ -573,6 +573,66 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "sets native keyboard focus; run in a dedicated Windows session"]
+    fn keyed_reorder_preserves_native_edit_focus_and_caret() {
+        use crate::TextEdit;
+        use windows::Win32::UI::Controls::{EM_GETSEL, EM_SETSEL};
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
+        use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, WINDOW_EX_STYLE, WS_POPUP};
+        use windows::core::w;
+
+        let root = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                w!(""),
+                WS_POPUP,
+                0,
+                0,
+                200,
+                100,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .expect("create native edit test host");
+        let view = |keys: [&str; 2]| -> Widget<()> {
+            Column::new()
+                .push(TextEdit::new("alpha").key(keys[0]))
+                .push(TextEdit::new("alpha").key(keys[1]))
+                .into()
+        };
+        let old = view(["a", "b"]);
+        let new = view(["b", "a"]);
+        let mut tree = NodeTree::new();
+        tree.reconcile(root, None, &old, None);
+        let edit = tree.nodes[1].hwnd;
+        let (initial_focus, initial_caret) = unsafe {
+            let _ = SetFocus(Some(edit));
+            SendMessageW(edit, EM_SETSEL, Some(WPARAM(2)), Some(LPARAM(2)));
+            (GetFocus(), SendMessageW(edit, EM_GETSEL, None, None).0)
+        };
+
+        tree.reconcile(root, Some(&old), &new, None);
+        let moved_edit = tree.nodes[2].hwnd;
+        let (focus, caret) = unsafe {
+            (
+                GetFocus(),
+                SendMessageW(moved_edit, EM_GETSEL, None, None).0,
+            )
+        };
+        unsafe { DestroyWindow(root) }.expect("destroy native edit test host");
+
+        assert_eq!(initial_focus, edit, "test must establish native focus");
+        assert_eq!(initial_caret, 0x0002_0002, "test must set the caret to 2");
+        assert_eq!(moved_edit, edit, "key a must keep its native edit HWND");
+        assert_eq!(focus, moved_edit, "focus must follow key a");
+        assert_eq!(caret, initial_caret, "caret must follow key a");
+    }
+
+    #[test]
     fn keyed_insert_and_delete_only_change_affected_handles() {
         let root = HWND(99usize as *mut _);
         let old = keyed_labels(&["a", "b"]);
