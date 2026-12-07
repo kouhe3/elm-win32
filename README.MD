@@ -11,7 +11,8 @@
 - 🦀 **The Elm Architecture (TEA)**：纯函数式状态管理（Model / Msg / Update / View）。
 - 📐 **Taffy 布局引擎**：内置 `taffy` 现代 Flexbox 布局（支持 `Row`、`Column`、`spacing`、`padding`、`flex_grow`、`align_items` 等），告别手动绝对坐标计算。
 - 📏 **固有尺寸测量 (Intrinsic Sizing)**：基于 GDI 字体文本测量，按钮、标签、复选框等未指定宽高时自动适配内容大小。
-- 🪟 **Win32 原生控件（22 种）**：Button, Label, TextEdit, RichEdit, CheckBox, RadioButton, ListBox, ComboBox, ComboBoxEx, ListView, TreeView, DateTime, Header, TabControl, Toolbar, Trackbar, ProgressBar, StatusBar, ScrollBar, UpDown, GroupBox, Image。
+- 🪟 **Win32 原生控件（26 种）**：Button, Label, TextEdit, RichEdit, CheckBox, RadioButton, ListBox, ComboBox, ComboBoxEx, ListView, TreeView, DateTime, MonthCalendar, Header, TabControl, Toolbar, Trackbar, ProgressBar, StatusBar, ScrollBar, UpDown, HotKey, IpAddress, SysLink, GroupBox, Image。
+- 💬 **工具提示**：任意控件 `.tooltip("…")`，由运行时共享的 `tooltips_class32` 窗口显示。
 - ⌨️ **键盘焦点**：可聚焦控件带 `WS_TABSTOP`，窗口使用 `IsDialogMessage`，Tab / 方向键在控件间导航，启动时焦点落在第一个可见且启用控件上。
 - 🚦 **enabled / visible**：`.enabled(false)` 禁用控件；`.visible(false)` 隐藏控件并保留布局槽位（需要不占位时返回 `Widget::None`）。
 - 🔧 **样式变化自动重建**：创建期原生样式（`BS_*`/`CBS_*`/`ES_*`/`DTS_*`/`TCS_*` 等）变化时，自动销毁并重建对应控件。
@@ -83,6 +84,12 @@ Column::new()
 
 ```bash
 cargo run -p gallery --bin keyed_list
+```
+
+运行新增控件（MonthCalendar / HotKey / IpAddress / SysLink / CommandLink / tooltip）示例：
+
+```bash
+cargo run -p gallery --bin new_controls
 ```
 
 ## 运行示例
