@@ -559,7 +559,9 @@ impl<Msg> Widget<Msg> {
             | Widget::TreeView { bounds, .. }
             | Widget::RichEdit { bounds, .. }
             | Widget::Image { bounds, .. } => *bounds,
-            _ => Rect::ZERO,
+            Widget::None | Widget::Keyed { .. } | Widget::Column { .. } | Widget::Row { .. } => {
+                Rect::ZERO
+            }
         }
     }
 
@@ -784,11 +786,49 @@ macro_rules! flex_builder {
     };
 }
 
-/// Adds the common native-control state setters to every leaf builder.
-macro_rules! control_state_builder {
+/// Adds the shared [`Style`] setters to every leaf builder. Each builder
+/// stores its state in `style`, so the forwarding methods are identical for
+/// all 22 native controls.
+macro_rules! leaf_builder {
     ($($name:ident),* $(,)?) => {
         $(
             impl<Msg> $name<Msg> {
+                /// Explicit width in logical pixels (or percent/fill).
+                pub fn width(mut self, w: impl Into<Length>) -> Self {
+                    self.style = self.style.width(w);
+                    self
+                }
+
+                /// Explicit height in logical pixels (or percent/fill).
+                pub fn height(mut self, h: impl Into<Length>) -> Self {
+                    self.style = self.style.height(h);
+                    self
+                }
+
+                /// Share of the parent's free main-axis space (0.0 = fixed).
+                pub fn flex_grow(mut self, g: f32) -> Self {
+                    self.style = self.style.flex_grow(g);
+                    self
+                }
+
+                /// How much this control shrinks when space is tight.
+                pub fn flex_shrink(mut self, s: f32) -> Self {
+                    self.style = self.style.flex_shrink(s);
+                    self
+                }
+
+                /// Override the parent's cross-axis alignment for this node.
+                pub fn align_self(mut self, a: Align) -> Self {
+                    self.style = self.style.align_self(a);
+                    self
+                }
+
+                /// Adjust the shared [`Style`]: native style, colors, bounds.
+                pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
+                    self.style = f(self.style);
+                    self
+                }
+
                 /// Enable or disable the native control.
                 pub fn enabled(mut self, enabled: bool) -> Self {
                     self.style = self.style.enabled(enabled);
@@ -855,34 +895,6 @@ impl<Msg> Button<Msg> {
         self.on_click = Some(msg);
         self
     }
-
-    /// Explicit width in logical pixels (or percent/fill).
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    /// Explicit height in logical pixels (or percent/fill).
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn flex_grow(mut self, g: f32) -> Self {
-        self.style = self.style.flex_grow(g);
-        self
-    }
-
-    pub fn align_self(mut self, a: Align) -> Self {
-        self.style = self.style.align_self(a);
-        self
-    }
-
-    /// Adjust the shared [`Style`]: button style, padding, colors, bounds.
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
-        self
-    }
 }
 
 impl<Msg> From<Button<Msg>> for Widget<Msg> {
@@ -917,26 +929,6 @@ impl<Msg> Label<Msg> {
             style: Style::new(),
             _phantom: std::marker::PhantomData,
         }
-    }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn flex_grow(mut self, g: f32) -> Self {
-        self.style = self.style.flex_grow(g);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
-        self
     }
 }
 
@@ -979,29 +971,6 @@ impl<Msg> TextEdit<Msg> {
     /// Emit a message built from the full edit text on every change.
     pub fn on_change(mut self, f: fn(String) -> Msg) -> Self {
         self.on_change = Some(f);
-        self
-    }
-
-    /// Explicit width in logical pixels (or percent/fill).
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn flex_grow(mut self, g: f32) -> Self {
-        self.style = self.style.flex_grow(g);
-        self
-    }
-
-    /// Adjust the shared [`Style`], e.g. `.style(|s| s.edit_style(EditStyle::Password))`,
-    /// `.text_color(...)`, `.bg_color(...)`.
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
         self
     }
 }
@@ -1055,26 +1024,6 @@ impl<Msg> ListBox<Msg> {
     /// Emit a message built from the newly selected index.
     pub fn on_select(mut self, f: fn(usize) -> Msg) -> Self {
         self.on_select = Some(f);
-        self
-    }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn flex_grow(mut self, g: f32) -> Self {
-        self.style = self.style.flex_grow(g);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
         self
     }
 }
@@ -1139,21 +1088,6 @@ impl<Msg> ComboBox<Msg> {
     /// Emit a message built from the edited text (editable styles only).
     pub fn on_edit_change(mut self, f: fn(String) -> Msg) -> Self {
         self.on_edit_change = Some(f);
-        self
-    }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
         self
     }
 }
@@ -1225,21 +1159,6 @@ impl<Msg> CheckBox<Msg> {
         self.on_toggle = Some(ToggleHandler::new(f));
         self
     }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
-        self
-    }
 }
 
 impl<Msg> From<CheckBox<Msg>> for Widget<Msg> {
@@ -1295,21 +1214,6 @@ impl<Msg> RadioButton<Msg> {
         self.on_toggle = Some(ToggleHandler::new(f));
         self
     }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
-        self
-    }
 }
 
 impl<Msg> From<RadioButton<Msg>> for Widget<Msg> {
@@ -1346,21 +1250,6 @@ impl<Msg> GroupBox<Msg> {
             style: Style::new(),
             _phantom: std::marker::PhantomData,
         }
-    }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
-        self
     }
 }
 
@@ -1409,21 +1298,6 @@ impl<Msg> ComboBoxEx<Msg> {
     /// Emit a message built from the selected item index.
     pub fn on_select(mut self, f: fn(usize) -> Msg) -> Self {
         self.on_select = Some(f);
-        self
-    }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
         self
     }
 }
@@ -1488,21 +1362,6 @@ impl<Msg> DateTime<Msg> {
         self.on_change = Some(f);
         self
     }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
-        self
-    }
 }
 
 impl<Msg> Default for DateTime<Msg> {
@@ -1550,11 +1409,6 @@ impl<Msg> Header<Msg> {
         }
     }
 
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
-        self
-    }
-
     /// Extra `HDS_*` / common-control flags OR-ed into the window style.
     pub fn header_style(mut self, s: u32) -> Self {
         self.header_style = s;
@@ -1564,16 +1418,6 @@ impl<Msg> Header<Msg> {
     /// Emit a message built from the clicked column index.
     pub fn on_column_click(mut self, f: fn(usize) -> Msg) -> Self {
         self.on_column_click = Some(f);
-        self
-    }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
         self
     }
 }
@@ -1636,21 +1480,6 @@ impl<Msg> TabControl<Msg> {
         self.on_tab_change = Some(f);
         self
     }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
-        self
-    }
 }
 
 impl<Msg> From<TabControl<Msg>> for Widget<Msg> {
@@ -1702,21 +1531,6 @@ impl<Msg> Toolbar<Msg> {
     /// Emit a message built from the clicked button index.
     pub fn on_button_click(mut self, f: fn(usize) -> Msg) -> Self {
         self.on_button_click = Some(f);
-        self
-    }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
         self
     }
 }
@@ -1793,21 +1607,6 @@ impl<Msg> Trackbar<Msg> {
         self.on_change = Some(f);
         self
     }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
-        self
-    }
 }
 
 impl<Msg> From<Trackbar<Msg>> for Widget<Msg> {
@@ -1880,21 +1679,6 @@ impl<Msg> ProgressBar<Msg> {
         self.progress_style = s;
         self
     }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
-        self
-    }
 }
 
 impl<Msg> Default for ProgressBar<Msg> {
@@ -1945,21 +1729,6 @@ impl<Msg> StatusBar<Msg> {
     /// Extra `SBARS_*` flags OR-ed into the window style.
     pub fn status_style(mut self, s: u32) -> Self {
         self.status_style = s;
-        self
-    }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
         self
     }
 }
@@ -2039,21 +1808,6 @@ impl<Msg> ScrollBar<Msg> {
         self.on_change = Some(f);
         self
     }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
-        self
-    }
 }
 
 impl<Msg> From<ScrollBar<Msg>> for Widget<Msg> {
@@ -2110,21 +1864,6 @@ impl<Msg> UpDown<Msg> {
     /// Called with the new position when an arrow is clicked.
     pub fn on_change(mut self, f: fn(i32) -> Msg) -> Self {
         self.on_change = Some(f);
-        self
-    }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
         self
     }
 }
@@ -2216,26 +1955,6 @@ impl<Msg> ListView<Msg> {
         self.on_column_click = Some(f);
         self
     }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn flex_grow(mut self, g: f32) -> Self {
-        self.style = self.style.flex_grow(g);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
-        self
-    }
 }
 
 impl<Msg> From<ListView<Msg>> for Widget<Msg> {
@@ -2304,26 +2023,6 @@ impl<Msg> TreeView<Msg> {
         self.on_select = Some(f);
         self
     }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn flex_grow(mut self, g: f32) -> Self {
-        self.style = self.style.flex_grow(g);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
-        self
-    }
 }
 
 impl<Msg> Default for TreeView<Msg> {
@@ -2382,26 +2081,6 @@ impl<Msg> RichEdit<Msg> {
         self.on_change = Some(f);
         self
     }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn flex_grow(mut self, g: f32) -> Self {
-        self.style = self.style.flex_grow(g);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
-        self
-    }
 }
 
 impl<Msg> From<RichEdit<Msg>> for Widget<Msg> {
@@ -2446,21 +2125,6 @@ impl<Msg> Image<Msg> {
         self.image_style = s;
         self
     }
-
-    pub fn width(mut self, w: impl Into<Length>) -> Self {
-        self.style = self.style.width(w);
-        self
-    }
-
-    pub fn height(mut self, h: impl Into<Length>) -> Self {
-        self.style = self.style.height(h);
-        self
-    }
-
-    pub fn style(mut self, f: impl FnOnce(Style) -> Style) -> Self {
-        self.style = f(self.style);
-        self
-    }
 }
 
 impl<Msg> From<Image<Msg>> for Widget<Msg> {
@@ -2476,7 +2140,7 @@ impl<Msg> From<Image<Msg>> for Widget<Msg> {
     }
 }
 
-control_state_builder!(
+leaf_builder!(
     Button,
     Label,
     TextEdit,
