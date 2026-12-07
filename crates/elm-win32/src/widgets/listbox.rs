@@ -81,3 +81,63 @@ pub(crate) fn update_listbox_hwnd<Msg>(hwnd: HWND, old: &Widget<Msg>, new: &Widg
         apply_selection(hwnd, new_selected);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ListBox;
+    use crate::widgets::{create_hwnd, update_hwnd};
+
+    #[test]
+    fn listbox_preserves_controlled_selection_on_item_replacement() {
+        let parent = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                w!(""),
+                WS_POPUP,
+                0,
+                0,
+                100,
+                100,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .expect("create hidden list box test host");
+
+        let initial: Widget<()> = ListBox::new(&["A", "B"]).selected(1).into();
+        let items = ["X", "Y", "Z"];
+        let replaced = ListBox::new(&items).selected(1).into();
+        let moved = ListBox::new(&items).selected(0).into();
+        let cleared = ListBox::new(&items).into();
+        let hwnd = create_hwnd(parent, &initial);
+        let selection = || unsafe { SendMessageW(hwnd, LB_GETCURSEL, None, None).0 };
+        let initial_selection = selection();
+
+        update_hwnd(hwnd, &initial, &replaced);
+        let replaced_selection = selection();
+        let replacement_index = unsafe {
+            SendMessageW(
+                hwnd,
+                LB_FINDSTRINGEXACT,
+                Some(WPARAM(usize::MAX)),
+                Some(LPARAM(w!("Y").as_ptr() as isize)),
+            )
+            .0
+        };
+        update_hwnd(hwnd, &replaced, &moved);
+        let moved_selection = selection();
+        update_hwnd(hwnd, &moved, &cleared);
+        let cleared_selection = selection();
+
+        unsafe { DestroyWindow(parent) }.expect("destroy list box test host and its child");
+        assert_eq!(initial_selection, 1);
+        assert_eq!(replacement_index, 1, "replacement item index");
+        assert_eq!(replaced_selection, 1, "selection after rebuilding items");
+        assert_eq!(moved_selection, 0, "selection-only update");
+        assert_eq!(cleared_selection, -1, "no native selection");
+    }
+}
