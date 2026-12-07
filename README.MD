@@ -4,6 +4,8 @@
 
 玩具项目：基于 The Elm Architecture (TEA) 的声明式 Win32 原生 GUI 框架。
 
+![Widget Gallery](examples/screenshot.png)
+
 ## 特性
 
 - 🦀 **The Elm Architecture (TEA)**：纯函数式状态管理（Model / Msg / Update / View）。
