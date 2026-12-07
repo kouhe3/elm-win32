@@ -97,74 +97,112 @@ fn select_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+    use std::os::windows::ffi::OsStrExt;
+    use std::time::{Duration, Instant};
     use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::*;
     use windows::core::w;
 
-    #[test]
-    #[ignore = "opens native file dialogs; run in an interactive Windows session"]
-    fn native_file_picker_selects_unicode_path_and_cancels() {
-        use std::os::windows::ffi::OsStrExt;
+    #[derive(Clone, Copy)]
+    struct PickerAction<'a> {
+        title: &'a str,
+        accept: bool,
+        deadline: Instant,
+    }
 
-        const TITLE: &str = "elm-win32 file picker regression";
-        const CANCEL_TITLE: &str = "elm-win32 file picker cancel regression";
-        std::thread_local! {
-            static BUTTON: std::cell::Cell<i32> = const { std::cell::Cell::new(IDOK.0) };
-        }
+    thread_local! {
+        static ACTION: Cell<Option<PickerAction<'static>>> = const { Cell::new(None) };
+    }
 
-        unsafe extern "system" fn dismiss(_: HWND, _: u32, timer: usize, _: u32) {
-            let id = BUTTON.get();
-            let title = if id == IDOK.0 { TITLE } else { CANCEL_TITLE };
-            let Ok(dialog) = (unsafe { FindWindowW(w!("#32770"), &HSTRING::from(title)) }) else {
-                return;
-            };
-            unsafe {
-                let _ = KillTimer(None, timer);
-                if id == IDCANCEL.0 {
-                    let _ = PostMessageW(Some(dialog), WM_CLOSE, WPARAM(0), LPARAM(0));
-                } else if let Ok(button) = GetDlgItem(Some(dialog), id) {
-                    let _ = PostMessageW(Some(button), BM_CLICK, WPARAM(0), LPARAM(0));
-                }
+    unsafe extern "system" fn drive_picker(_: HWND, _: u32, _: usize, _: u32) {
+        let Some(action) = ACTION.get() else {
+            return;
+        };
+        let Ok(dialog) = (unsafe { FindWindowW(w!("#32770"), &HSTRING::from(action.title)) })
+        else {
+            return;
+        };
+        unsafe {
+            if !action.accept || Instant::now() >= action.deadline {
+                let _ = PostMessageW(Some(dialog), WM_CLOSE, WPARAM(0), LPARAM(0));
+            } else if let Ok(button) = GetDlgItem(Some(dialog), IDOK.0) {
+                // BM_CLICK can be ignored when the picker is not active.
+                let _ = PostMessageW(
+                    Some(dialog),
+                    WM_COMMAND,
+                    WPARAM(IDOK.0 as usize),
+                    LPARAM(button.0 as isize),
+                );
             }
         }
+    }
 
-        let path = std::env::temp_dir().join(format!("elm-win32-选择-{}.txt", std::process::id()));
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .unwrap();
-        let mut buffer = vec![0; 32_768];
-        for (out, unit) in buffer
-            .iter_mut()
-            .zip(path.file_name().unwrap().encode_wide())
-        {
-            *out = unit;
-        }
+    fn drive<T>(title: &'static str, accept: bool, show: impl FnOnce() -> T) -> T {
+        ACTION.set(Some(PickerAction {
+            title,
+            accept,
+            deadline: Instant::now() + Duration::from_secs(5),
+        }));
+        let timer = unsafe { SetTimer(None, 0, 250, Some(drive_picker)) };
+        assert_ne!(timer, 0);
+        let result = show();
+        unsafe { KillTimer(None, timer) }.unwrap();
+        ACTION.set(None);
+        result
+    }
+
+    #[test]
+    #[ignore = "opens native file dialogs; run in an interactive Windows session"]
+    fn native_file_picker_selects_unicode_path_and_cancels_for_open_and_save() {
+        const OPEN: &str = "elm-win32 open picker regression";
+        const SAVE: &str = "elm-win32 save picker regression";
+        let directory =
+            std::env::temp_dir().join(format!("elm-win32-picker-{}", std::process::id()));
+        std::fs::create_dir(&directory).unwrap();
+        let existing = directory.join("选择.txt");
+        let destination = directory.join("保存.txt");
+        std::fs::write(&existing, "original").unwrap();
+        let initial_dir: Vec<_> = directory.as_os_str().encode_wide().chain([0]).collect();
         let filters = encode_filters(&[("文本", "*.txt;*.log"), ("All", "*.*")]);
-        assert_ne!(unsafe { SetTimer(None, 0, 500, Some(dismiss)) }, 0);
-        let directory: Vec<_> = path
-            .parent()
-            .unwrap()
-            .as_os_str()
-            .encode_wide()
-            .chain([0])
-            .collect();
-        let selected = select_file(
-            HWND::default(),
-            TITLE,
-            &filters,
-            &mut buffer,
-            PCWSTR(directory.as_ptr()),
-            false,
-        );
-        std::fs::remove_file(&path).unwrap();
-        assert_eq!(selected, Ok(Some(path)));
-
-        BUTTON.set(IDCANCEL.0);
-        assert_ne!(unsafe { SetTimer(None, 0, 500, Some(dismiss)) }, 0);
+        let select = |title, path: &std::path::Path, save| {
+            let mut buffer = vec![0; 32_768];
+            for (out, unit) in buffer
+                .iter_mut()
+                .zip(path.file_name().unwrap().encode_wide())
+            {
+                *out = unit;
+            }
+            drive(title, true, || {
+                select_file(
+                    HWND::default(),
+                    title,
+                    &filters,
+                    &mut buffer,
+                    PCWSTR(initial_dir.as_ptr()),
+                    save,
+                )
+            })
+        };
+        let opened = select(OPEN, &existing, false);
+        let saved = select(SAVE, &destination, true);
+        let destination_created = destination.exists();
+        let original = std::fs::read_to_string(&existing).unwrap();
+        std::fs::remove_file(&existing).unwrap();
+        if destination_created {
+            std::fs::remove_file(&destination).unwrap();
+        }
+        std::fs::remove_dir(&directory).unwrap();
+        assert_eq!(opened, Ok(Some(existing)));
+        assert_eq!(saved, Ok(Some(destination)));
+        assert_eq!(original, "original");
+        assert!(!destination_created);
         assert_eq!(
-            open_file(HWND::default(), CANCEL_TITLE, &encode_filters(&[])),
+            drive(OPEN, false, || open_file(HWND::default(), OPEN, &filters)),
+            Ok(None)
+        );
+        assert_eq!(
+            drive(SAVE, false, || save_file(HWND::default(), SAVE, &filters)),
             Ok(None)
         );
     }

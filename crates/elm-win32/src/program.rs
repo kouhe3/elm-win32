@@ -917,86 +917,78 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "injects keyboard input; run in a dedicated Windows session"]
+    #[ignore = "opens a native window; run in an interactive Windows session"]
     fn ctrl_s_reaches_update_with_edit_focused() {
         use crate::TextEdit;
         use windows::Win32::UI::Input::KeyboardAndMouse::{
-            GetActiveWindow, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
-            SendInput, VIRTUAL_KEY, VK_LCONTROL,
+            GetActiveWindow, GetFocus, GetKeyboardState, SetKeyboardState,
         };
 
         #[derive(Clone)]
         enum ShortcutMsg {
             Save,
+            SaveAs,
             Timeout,
         }
 
         struct ShortcutApp;
 
         impl Program for ShortcutApp {
-            type Model = ();
+            type Model = bool;
             type Msg = ShortcutMsg;
 
-            fn init(&self) -> ((), Cmd<ShortcutMsg>) {
-                ((), Cmd::set_timer(1, 2000, ShortcutMsg::Timeout))
+            fn init(&self) -> (bool, Cmd<ShortcutMsg>) {
+                (false, Cmd::set_timer(1, 2000, ShortcutMsg::Timeout))
             }
 
-            fn view(&self, _: &()) -> Widget<ShortcutMsg> {
+            fn view(&self, _: &bool) -> Widget<ShortcutMsg> {
                 TextEdit::new("editable").into()
             }
 
             fn shortcuts(&self) -> Vec<(KeyCombination, ShortcutMsg)> {
                 // This hook runs after the initial render and focus setup.
-                let hwnd = unsafe { GetActiveWindow() };
-                assert!(!hwnd.0.is_null());
-                assert_eq!(unsafe { GetForegroundWindow() }, hwnd);
-                assert!(unsafe {
-                    IsChild(
-                        hwnd,
-                        windows::Win32::UI::Input::KeyboardAndMouse::GetFocus(),
-                    )
-                    .as_bool()
-                });
-                let key = |w_vk, up| INPUT {
-                    r#type: INPUT_KEYBOARD,
-                    Anonymous: INPUT_0 {
-                        ki: KEYBDINPUT {
-                            wVk: w_vk,
-                            dwFlags: if up {
-                                KEYEVENTF_KEYUP
-                            } else {
-                                Default::default()
-                            },
-                            ..Default::default()
-                        },
-                    },
-                };
-                let s = VIRTUAL_KEY(u16::from(b'S'));
-                let input = [
-                    key(VK_LCONTROL, false),
-                    key(s, false),
-                    key(s, true),
-                    key(VK_LCONTROL, true),
-                ];
-                assert_eq!(
-                    unsafe { SendInput(&input, size_of::<INPUT>() as i32) },
-                    input.len() as u32
-                );
-                vec![(KeyCombination::new(b'S', 2), ShortcutMsg::Save)]
+                send_save(false);
+                vec![
+                    (KeyCombination::new(b'S', 2), ShortcutMsg::Save),
+                    (KeyCombination::new(b'S', 2 | 4), ShortcutMsg::SaveAs),
+                ]
             }
 
-            fn update(&self, msg: ShortcutMsg, _: &mut ()) -> Cmd<ShortcutMsg> {
-                Cmd::quit(match msg {
-                    ShortcutMsg::Save => 0,
-                    ShortcutMsg::Timeout => 1,
-                })
+            fn update(&self, msg: ShortcutMsg, saved: &mut bool) -> Cmd<ShortcutMsg> {
+                match (*saved, msg) {
+                    (false, ShortcutMsg::Save) => {
+                        *saved = true;
+                        send_save(true);
+                        Cmd::none()
+                    }
+                    (true, ShortcutMsg::SaveAs) => Cmd::quit(0),
+                    (_, ShortcutMsg::Timeout) => Cmd::quit(1),
+                    _ => Cmd::quit(2),
+                }
+            }
+        }
+
+        fn send_save(shift: bool) {
+            unsafe {
+                let edit = GetFocus();
+                assert!(IsChild(GetActiveWindow(), edit).as_bool());
+                // Drive the UI thread's own queue without injecting desktop-wide input.
+                let mut state = [0; 256];
+                GetKeyboardState(&mut state).unwrap();
+                state[usize::from(VK_CONTROL.0)] = 0x80;
+                state[usize::from(VK_SHIFT.0)] = if shift { 0x80 } else { 0 };
+                for key in [VK_MENU, VK_LWIN, VK_RWIN] {
+                    state[usize::from(key.0)] &= 0x7f;
+                }
+                SetKeyboardState(&state).unwrap();
+                PostMessageW(Some(edit), WM_KEYDOWN, WPARAM(usize::from(b'S')), LPARAM(1)).unwrap();
             }
         }
 
         assert_eq!(
             ShortcutApp.run(WindowConfig::new("Shortcut regression", 320.0, 160.0)),
             0,
-            "Ctrl+S did not reach update"
+            "save shortcuts did not reach update in order"
         );
     }
 

@@ -270,6 +270,13 @@ mod tests {
         assert_eq!(model.text, "draft");
         assert!(model.dirty());
         assert_eq!(model.status, "access denied");
+
+        let _ = App.update(Msg::Save, &mut model);
+        assert!(model.status.contains("original.txt"));
+        let _ = App.update(Msg::Saved(original.clone(), revision, Ok(())), &mut model);
+        assert_eq!(model.path.as_ref(), Some(&original));
+        assert_eq!(model.text, "draft");
+        assert!(!model.dirty());
     }
 
     #[test]
