@@ -5,7 +5,7 @@ use crate::style::{CheckBoxStyle, KeyCombination, Rect};
 use crate::widget::{ToggleHandler, Widget};
 use crate::widgets;
 use std::collections::{HashMap, HashSet};
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CreateSolidBrush, DeleteObject, HBRUSH, HFONT, HGDIOBJ, SetBkColor, SetTextColor,
 };
@@ -56,6 +56,13 @@ struct EditColors {
     bg_brush: Option<isize>,
 }
 
+#[derive(Default)]
+struct ScrollState {
+    offset: f32,
+    page: f32,
+    max_offset: f32,
+}
+
 impl EditColors {
     fn release_brush(&mut self) {
         if let Some(brush) = self.bg_brush.take() {
@@ -85,6 +92,7 @@ pub(crate) struct Runtime<Msg: Clone> {
     menu_actions: HashMap<u16, Msg>,
     tooltip: Option<HWND>,
     tooltip_controls: HashSet<isize>,
+    scrolls: HashMap<isize, ScrollState>,
     layout_engine: LayoutEngine,
 }
 
@@ -116,6 +124,7 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
             menu_actions: HashMap::new(),
             tooltip: None,
             tooltip_controls: HashSet::new(),
+            scrolls: HashMap::new(),
             layout_engine: LayoutEngine::new(),
         }
     }
@@ -187,6 +196,7 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
             self.available_size,
             self.dpi_factor,
             self.font,
+            &mut self.scrolls,
             tree,
         );
     }
@@ -199,6 +209,7 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
             self.available_size,
             self.dpi_factor,
             self.font,
+            &mut self.scrolls,
             &self.prev_tree,
         );
     }
@@ -209,6 +220,7 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
         available_size: (f32, f32),
         dpi_factor: f32,
         font: Option<HFONT>,
+        scrolls: &mut HashMap<isize, ScrollState>,
         tree: &Widget<Msg>,
     ) {
         let rects = layout_engine.compute(
@@ -219,53 +231,110 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
             dpi_factor,
         );
         let mut pos = 0usize;
-        Self::apply_bounds_recursive(tree, node_tree, dpi_factor, &rects, &mut pos);
+        let mut seen = HashSet::new();
+        Self::apply_bounds_recursive(
+            tree,
+            node_tree,
+            dpi_factor,
+            &rects,
+            &mut pos,
+            (0.0, 0.0),
+            scrolls,
+            &mut seen,
+        );
+        scrolls.retain(|key, _| seen.contains(key));
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn apply_bounds_recursive(
         widget: &Widget<Msg>,
         node_tree: &crate::reconciler::NodeTree,
         dpi_factor: f32,
         rects: &[Rect],
         pos: &mut usize,
+        translate: (f32, f32),
+        scrolls: &mut HashMap<isize, ScrollState>,
+        seen: &mut HashSet<isize>,
     ) {
         let widget = widget.without_key();
         let current_pos = *pos;
         *pos += 1;
+
+        if let Widget::ScrollView { .. } = widget {
+            let Some(node) = node_tree.get_by_position(current_pos) else {
+                return;
+            };
+            let bounds = rects.get(current_pos).copied().unwrap_or(widget.bounds());
+            Self::place(node.hwnd, bounds, translate, dpi_factor);
+
+            let mut bottom = bounds.y + bounds.h;
+            for rect in rects
+                .iter()
+                .take(current_pos + node.subtree_len)
+                .skip(current_pos + 1)
+            {
+                bottom = bottom.max(rect.y + rect.h);
+            }
+            let key = node.hwnd.0 as isize;
+            seen.insert(key);
+            let state = scrolls.entry(key).or_default();
+            state.page = bounds.h;
+            state.max_offset = (bottom - bounds.y - bounds.h).max(0.0);
+            state.offset = state.offset.clamp(0.0, state.max_offset);
+            set_scroll_info(node.hwnd, state);
+
+            let child_translate = (-bounds.x, -bounds.y - state.offset);
+            for child in widget.children() {
+                Self::apply_bounds_recursive(
+                    child,
+                    node_tree,
+                    dpi_factor,
+                    rects,
+                    pos,
+                    child_translate,
+                    scrolls,
+                    seen,
+                );
+            }
+            return;
+        }
+
         if !widget.is_container()
             && !matches!(widget, Widget::None)
             && let Some(node) = node_tree.get_by_position(current_pos)
         {
-            let bounds = if current_pos < rects.len() {
-                rects[current_pos]
-            } else {
-                widget.bounds()
-            };
-            // Scale the edges, not the size: adjacent widgets then land on the
-            // same device boundary at fractional DPI (125%) instead of leaving
-            // a one-pixel gap or overlap.
-            let left = (bounds.x * dpi_factor) as i32;
-            let top = (bounds.y * dpi_factor) as i32;
-            let right = ((bounds.x + bounds.w) * dpi_factor) as i32;
-            let bottom = ((bounds.y + bounds.h) * dpi_factor) as i32;
-            let _ = unsafe {
-                SetWindowPos(
-                    node.hwnd,
-                    None,
-                    left,
-                    top,
-                    right - left,
-                    bottom - top,
-                    SWP_NOACTIVATE | SWP_NOZORDER,
-                )
-            };
+            let bounds = rects.get(current_pos).copied().unwrap_or(widget.bounds());
+            Self::place(node.hwnd, bounds, translate, dpi_factor);
         }
 
         if widget.is_container() {
             for child in widget.children() {
-                Self::apply_bounds_recursive(child, node_tree, dpi_factor, rects, pos);
+                Self::apply_bounds_recursive(
+                    child, node_tree, dpi_factor, rects, pos, translate, scrolls, seen,
+                );
             }
         }
+    }
+
+    fn place(hwnd: HWND, bounds: Rect, translate: (f32, f32), dpi_factor: f32) {
+        // Scale the edges, not the size: adjacent widgets then land on the
+        // same device boundary at fractional DPI (125%) instead of leaving
+        // a one-pixel gap or overlap.
+        let left = ((bounds.x + translate.0) * dpi_factor) as i32;
+        let top = ((bounds.y + translate.1) * dpi_factor) as i32;
+        let right = ((bounds.x + bounds.w + translate.0) * dpi_factor) as i32;
+        let bottom = ((bounds.y + bounds.h + translate.1) * dpi_factor) as i32;
+        let _ = unsafe {
+            SetWindowPos(
+                hwnd,
+                None,
+                left,
+                top,
+                right - left,
+                bottom - top,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            )
+        };
     }
 
     fn build_action_map(&mut self, widget: &Widget<Msg>) {
@@ -732,7 +801,32 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
     }
 
     /// Trackbar moves arrive as WM_HSCROLL / WM_VSCROLL with lParam = child HWND.
-    pub fn handle_scroll(&mut self, child_hwnd: HWND) {
+    pub fn handle_scroll(&mut self, child_hwnd: HWND, code: i32) {
+        let key = child_hwnd.0 as isize;
+        if let Some(state) = self.scrolls.get_mut(&key) {
+            let page = state.page;
+            match code {
+                c if c == SB_LINEUP.0 => state.offset -= 40.0,
+                c if c == SB_LINEDOWN.0 => state.offset += 40.0,
+                c if c == SB_PAGEUP.0 => state.offset -= (page - 40.0).max(40.0),
+                c if c == SB_PAGEDOWN.0 => state.offset += (page - 40.0).max(40.0),
+                c if c == SB_THUMBTRACK.0 || c == SB_THUMBPOSITION.0 => {
+                    let mut info = SCROLLINFO {
+                        cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
+                        fMask: SIF_TRACKPOS,
+                        ..Default::default()
+                    };
+                    unsafe {
+                        let _ = GetScrollInfo(child_hwnd, SB_VERT, &mut info);
+                    }
+                    state.offset = info.nTrackPos as f32;
+                }
+                _ => return,
+            }
+            state.offset = state.offset.clamp(0.0, state.max_offset);
+            self.reapply_prev_layout();
+            return;
+        }
         match self.hwnd_to_action.get(&HwndKey::from(child_hwnd)) {
             Some(WidgetAction::TrackbarMove(f)) => {
                 let pos = widgets::trackbar::get_position(child_hwnd);
@@ -743,6 +837,30 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
                 self.pending_msgs.push(f(pos));
             }
             _ => {}
+        }
+    }
+
+    /// Wheel input scrolls the scroll view under the cursor.
+    pub fn handle_wheel(&mut self, delta: i32) {
+        let mut point = POINT::default();
+        unsafe {
+            let _ = GetCursorPos(&mut point);
+        }
+        let mut hwnd = unsafe { WindowFromPoint(point) };
+        while !hwnd.is_invalid() {
+            let key = hwnd.0 as isize;
+            if let Some(state) = self.scrolls.get_mut(&key) {
+                let step = (state.page / 3.0).max(40.0);
+                state.offset =
+                    (state.offset - delta as f32 / 120.0 * step).clamp(0.0, state.max_offset);
+                self.reapply_prev_layout();
+                return;
+            }
+            let parent = unsafe { GetParent(hwnd) };
+            match parent {
+                Ok(parent) if !parent.is_invalid() && parent.0 != hwnd.0 => hwnd = parent,
+                _ => return,
+            }
         }
     }
 
@@ -882,6 +1000,24 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
 }
 
 /// Register `id` (a child HWND) with the shared tooltip window.
+fn set_scroll_info(hwnd: HWND, state: &ScrollState) {
+    use windows::Win32::UI::Controls::SetScrollInfo;
+    let content = (state.page + state.max_offset).max(state.page);
+    let info = SCROLLINFO {
+        cbSize: std::mem::size_of::<SCROLLINFO>() as u32,
+        fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
+        nMin: 0,
+        nMax: content as i32,
+        nPage: state.page.max(0.0) as u32,
+        nPos: state.offset as i32,
+        ..Default::default()
+    };
+    unsafe {
+        let _ = SetScrollInfo(hwnd, SB_VERT, &info, true);
+    }
+}
+
+/// Register `id` (a child HWND) with the shared tooltip window.
 fn add_tool(tooltip: HWND, owner: HWND, id: isize, text: &str) {
     use windows::Win32::UI::Controls::{
         TOOLTIP_FLAGS, TTF_IDISHWND, TTF_SUBCLASS, TTM_ADDTOOLW, TTTOOLINFOW,
@@ -981,7 +1117,8 @@ impl<Msg: Clone> Drop for Runtime<Msg> {
 #[repr(C)]
 pub(crate) struct RuntimeHandle {
     pub on_command: unsafe fn(data: *mut std::ffi::c_void, child: HWND, code: u32, ctrl_id: u32),
-    pub on_scroll: unsafe fn(data: *mut std::ffi::c_void, child: HWND),
+    pub on_scroll: unsafe fn(data: *mut std::ffi::c_void, child: HWND, code: i32),
+    pub on_wheel: unsafe fn(data: *mut std::ffi::c_void, delta: i32),
     pub on_notify: unsafe fn(data: *mut std::ffi::c_void, child: HWND, code: u32, lparam: LPARAM),
     pub on_ctlcolor_edit:
         unsafe fn(data: *mut std::ffi::c_void, child: HWND, wparam: WPARAM) -> LRESULT,
@@ -998,6 +1135,7 @@ impl RuntimeHandle {
         Box::new(RuntimeHandle {
             on_command: Self::on_command_thunk::<Msg>,
             on_scroll: Self::on_scroll_thunk::<Msg>,
+            on_wheel: Self::on_wheel_thunk::<Msg>,
             on_notify: Self::on_notify_thunk::<Msg>,
             on_ctlcolor_edit: Self::on_ctlcolor_edit_thunk::<Msg>,
             on_size: Self::on_size_thunk::<Msg>,
@@ -1033,10 +1171,21 @@ impl RuntimeHandle {
         }
     }
 
-    unsafe fn on_scroll_thunk<Msg: Clone + 'static>(data: *mut std::ffi::c_void, child: HWND) {
+    unsafe fn on_scroll_thunk<Msg: Clone + 'static>(
+        data: *mut std::ffi::c_void,
+        child: HWND,
+        code: i32,
+    ) {
         unsafe {
             let rt = &mut *(data as *mut Runtime<Msg>);
-            rt.handle_scroll(child);
+            rt.handle_scroll(child, code);
+        }
+    }
+
+    unsafe fn on_wheel_thunk<Msg: Clone + 'static>(data: *mut std::ffi::c_void, delta: i32) {
+        unsafe {
+            let rt = &mut *(data as *mut Runtime<Msg>);
+            rt.handle_wheel(delta);
         }
     }
 

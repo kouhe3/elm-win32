@@ -361,6 +361,9 @@ impl LayoutEngine {
             }
             | Widget::Row {
                 children, layout, ..
+            }
+            | Widget::ScrollView {
+                children, layout, ..
             } => {
                 let flex_direction = match widget {
                     Widget::Row { .. } => FlexDirection::Row,
@@ -371,6 +374,22 @@ impl LayoutEngine {
                     .iter()
                     .map(|c| self.build_node(c, font, dpi_factor))
                     .collect();
+                // A scroll view's items keep their intrinsic height; only the
+                // viewport is fixed, so overflow becomes scrollable content
+                // instead of shrinking every child to fit.
+                if matches!(widget, Widget::ScrollView { .. }) {
+                    for &child in &child_nodes {
+                        let mut style = self
+                            .taffy
+                            .style(child)
+                            .expect("missing layout node for scroll child")
+                            .clone();
+                        style.flex_shrink = 0.0;
+                        self.taffy
+                            .set_style(child, style)
+                            .expect("failed to update scroll child style");
+                    }
+                }
                 let style = taffy::Style {
                     display: Display::Flex,
                     flex_direction,

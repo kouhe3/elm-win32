@@ -39,7 +39,13 @@ pub(crate) unsafe extern "system" fn wndproc(
         }
         WM_HSCROLL | WM_VSCROLL => {
             let child_hwnd = HWND(lparam.0 as *mut _);
-            unsafe { (handle.on_scroll)(handle.data, child_hwnd) };
+            let code = (wparam.0 & 0xFFFF) as i32;
+            unsafe { (handle.on_scroll)(handle.data, child_hwnd, code) };
+            LRESULT(0)
+        }
+        WM_MOUSEWHEEL => {
+            let delta = (((wparam.0 >> 16) & 0xFFFF) as u16 as i16) as i32;
+            unsafe { (handle.on_wheel)(handle.data, delta) };
             LRESULT(0)
         }
         WM_DPICHANGED => {

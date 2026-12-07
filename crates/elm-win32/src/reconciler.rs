@@ -14,7 +14,7 @@ pub(crate) struct NodeInfo {
     pub hwnd: HWND,
     owns_hwnd: bool,
     parent_hwnd: HWND,
-    subtree_len: usize,
+    pub subtree_len: usize,
 }
 
 #[derive(Default)]
@@ -141,6 +141,19 @@ fn reconcile_node<Msg: Clone, O: NativeOps>(
             && old.creation_style_eq(new_widget)
     });
 
+    if matches!(new_content, Widget::ScrollView { .. }) {
+        return reconcile_scrollview(
+            parent_hwnd,
+            old_widget,
+            new_widget,
+            old_nodes,
+            can_update,
+            font,
+            ops,
+            reorder_parents,
+        );
+    }
+
     if !can_update || old_nodes.is_empty() {
         if !old_nodes.is_empty() {
             reorder_parents.insert(parent_hwnd.0 as isize);
@@ -264,6 +277,24 @@ fn mount_node<Msg, O: NativeOps>(
 ) -> Vec<NodeInfo> {
     let content = widget.without_key();
     let mut result = Vec::new();
+    if matches!(content, Widget::ScrollView { .. }) {
+        let hwnd = ops.create(parent_hwnd, widget);
+        if let Some(font) = font {
+            ops.set_font(hwnd, font);
+        }
+        result.push(NodeInfo {
+            hwnd,
+            owns_hwnd: true,
+            parent_hwnd,
+            subtree_len: 0,
+        });
+        for child in content.children() {
+            result.extend(mount_node(hwnd, child, font, ops, reorder_parents));
+        }
+        reorder_parents.insert(parent_hwnd.0 as isize);
+        result[0].subtree_len = result.len();
+        return result;
+    }
     if content.is_container() {
         result.push(NodeInfo {
             hwnd: parent_hwnd,
@@ -293,6 +324,70 @@ fn mount_node<Msg, O: NativeOps>(
             subtree_len: 1,
         });
         reorder_parents.insert(parent_hwnd.0 as isize);
+    }
+    result[0].subtree_len = result.len();
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+fn reconcile_scrollview<Msg: Clone, O: NativeOps>(
+    parent_hwnd: HWND,
+    old_widget: Option<&Widget<Msg>>,
+    new_widget: &Widget<Msg>,
+    old_nodes: &[NodeInfo],
+    can_update: bool,
+    font: Option<HFONT>,
+    ops: &mut O,
+    reorder_parents: &mut HashSet<isize>,
+) -> Vec<NodeInfo> {
+    let new_content = new_widget.without_key();
+    let mut result = Vec::new();
+    if can_update {
+        let old_widget = old_widget.expect("scroll view update without a previous widget");
+        let old_content = old_widget.without_key();
+        let old_root = old_nodes
+            .first()
+            .expect("old widget tree and retained node tree diverged");
+        ops.update(old_root.hwnd, old_widget, new_widget);
+        result.push(NodeInfo {
+            hwnd: old_root.hwnd,
+            owns_hwnd: true,
+            parent_hwnd,
+            subtree_len: 0,
+        });
+        reconcile_children(
+            old_root.hwnd,
+            old_content.children(),
+            new_content.children(),
+            &old_nodes[1..],
+            font,
+            ops,
+            reorder_parents,
+            &mut result,
+        );
+    } else {
+        destroy_nodes(old_nodes, ops);
+        let hwnd = ops.create(parent_hwnd, new_widget);
+        if let Some(font) = font {
+            ops.set_font(hwnd, font);
+        }
+        reorder_parents.insert(parent_hwnd.0 as isize);
+        result.push(NodeInfo {
+            hwnd,
+            owns_hwnd: true,
+            parent_hwnd,
+            subtree_len: 0,
+        });
+        reconcile_children(
+            hwnd,
+            &[],
+            new_content.children(),
+            &[],
+            font,
+            ops,
+            reorder_parents,
+            &mut result,
+        );
     }
     result[0].subtree_len = result.len();
     result

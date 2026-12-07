@@ -70,6 +70,6 @@ pub use style::{
 pub use widget::{
     Button, CheckBox, Column, ComboBox, ComboBoxEx, DateTime, GroupBox, Header, HotKey, Image,
     IpAddress, KeyExt, Label, ListBox, ListView, MonthCalendar, ProgressBar, RadioButton, Rect,
-    RichEdit, Row, ScrollBar, StatusBar, SysLink, TabControl, TextEdit, ToggleHandler, Toolbar,
-    Trackbar, TreeNode, TreeView, UpDown, Widget,
+    RichEdit, Row, ScrollBar, ScrollView, StatusBar, SysLink, TabControl, TextEdit, ToggleHandler,
+    Toolbar, Trackbar, TreeNode, TreeView, UpDown, Widget,
 };

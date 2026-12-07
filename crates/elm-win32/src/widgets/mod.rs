@@ -17,6 +17,7 @@ pub mod progress;
 pub mod radiobutton;
 pub mod richedit;
 pub mod scrollbar;
+pub mod scrollview;
 pub mod statusbar;
 pub mod syslink;
 pub mod tabcontrol;
@@ -47,11 +48,32 @@ pub(crate) fn create_child(
     width: i32,
     height: i32,
 ) -> windows::core::Result<HWND> {
+    create_child_ex(
+        parent,
+        WINDOW_EX_STYLE::default(),
+        class,
+        text,
+        style,
+        width,
+        height,
+    )
+}
+
+/// Like [`create_child`], with an explicit extended window style.
+pub(crate) fn create_child_ex(
+    parent: HWND,
+    ex_style: WINDOW_EX_STYLE,
+    class: PCWSTR,
+    text: &str,
+    style: u32,
+    width: i32,
+    height: i32,
+) -> windows::core::Result<HWND> {
     let hinstance = HINSTANCE(unsafe { GetModuleHandleW(None)?.0 });
     let text = HSTRING::from(text);
     unsafe {
         CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
+            ex_style,
             class,
             &text,
             WINDOW_STYLE(style | WS_CHILD.0 | WS_VISIBLE.0),
@@ -213,6 +235,7 @@ fn create_hwnd_inner<Msg>(
             ipaddress::create_ipaddress_hwnd(parent, *value, bounds.w)?
         }
         Widget::SysLink { text, .. } => syslink::create_syslink_hwnd(parent, text)?,
+        Widget::ScrollView { .. } => scrollview::create_scrollview_hwnd(parent)?,
         Widget::Column { .. } | Widget::Row { .. } => {
             return Err("containers have no HWND".into());
         }
@@ -290,5 +313,6 @@ pub(crate) fn update_hwnd<Msg>(hwnd: HWND, old: &Widget<Msg>, new: &Widget<Msg>)
         HotKey => hotkey::update_hotkey_hwnd,
         IpAddress => ipaddress::update_ipaddress_hwnd,
         SysLink => syslink::update_syslink_hwnd,
+        ScrollView => scrollview::update_scrollview_hwnd,
     );
 }

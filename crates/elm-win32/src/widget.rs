@@ -62,6 +62,11 @@ pub enum Widget<Msg> {
         children: Vec<Widget<Msg>>,
         layout: LayoutStyle,
     },
+    /// Vertically scrollable viewport, built by [`ScrollView`].
+    ScrollView {
+        children: Vec<Widget<Msg>>,
+        layout: LayoutStyle,
+    },
     /// Push button, built by [`Button`].
     Button {
         text: String,
@@ -430,6 +435,7 @@ impl_key_ext!(
     TabControl,
     Toolbar,
     Trackbar,
+    ScrollView,
     MonthCalendar,
     HotKey,
     IpAddress,
@@ -470,14 +476,16 @@ impl<Msg> Widget<Msg> {
     pub fn is_container(&self) -> bool {
         matches!(
             self.without_key(),
-            Widget::Column { .. } | Widget::Row { .. }
+            Widget::Column { .. } | Widget::Row { .. } | Widget::ScrollView { .. }
         )
     }
 
     /// Child nodes of a container; empty for leaf nodes.
     pub fn children(&self) -> &[Widget<Msg>] {
         match self.without_key() {
-            Widget::Column { children, .. } | Widget::Row { children, .. } => children,
+            Widget::Column { children, .. }
+            | Widget::Row { children, .. }
+            | Widget::ScrollView { children, .. } => children,
             _ => &[],
         }
     }
@@ -629,9 +637,11 @@ impl<Msg> Widget<Msg> {
             | Widget::HotKey { bounds, .. }
             | Widget::IpAddress { bounds, .. }
             | Widget::SysLink { bounds, .. } => *bounds,
-            Widget::None | Widget::Keyed { .. } | Widget::Column { .. } | Widget::Row { .. } => {
-                Rect::ZERO
-            }
+            Widget::None
+            | Widget::Keyed { .. }
+            | Widget::Column { .. }
+            | Widget::Row { .. }
+            | Widget::ScrollView { .. } => Rect::ZERO,
         }
     }
 
@@ -640,6 +650,7 @@ impl<Msg> Widget<Msg> {
         match self.without_key() {
             Widget::Column { layout, .. }
             | Widget::Row { layout, .. }
+            | Widget::ScrollView { layout, .. }
             | Widget::Button { layout, .. }
             | Widget::Label { layout, .. }
             | Widget::TextEdit { layout, .. }
@@ -700,9 +711,11 @@ impl<Msg> Widget<Msg> {
             | Widget::HotKey { enabled, .. }
             | Widget::IpAddress { enabled, .. }
             | Widget::SysLink { enabled, .. } => *enabled,
-            Widget::None | Widget::Keyed { .. } | Widget::Column { .. } | Widget::Row { .. } => {
-                true
-            }
+            Widget::None
+            | Widget::Keyed { .. }
+            | Widget::Column { .. }
+            | Widget::Row { .. }
+            | Widget::ScrollView { .. } => true,
         }
     }
 
@@ -736,9 +749,11 @@ impl<Msg> Widget<Msg> {
             | Widget::HotKey { visible, .. }
             | Widget::IpAddress { visible, .. }
             | Widget::SysLink { visible, .. } => *visible,
-            Widget::None | Widget::Keyed { .. } | Widget::Column { .. } | Widget::Row { .. } => {
-                true
-            }
+            Widget::None
+            | Widget::Keyed { .. }
+            | Widget::Column { .. }
+            | Widget::Row { .. }
+            | Widget::ScrollView { .. } => true,
         }
     }
 
@@ -771,9 +786,11 @@ impl<Msg> Widget<Msg> {
             | Widget::HotKey { tooltip, .. }
             | Widget::IpAddress { tooltip, .. }
             | Widget::SysLink { tooltip, .. } => tooltip.as_deref(),
-            Widget::None | Widget::Keyed { .. } | Widget::Column { .. } | Widget::Row { .. } => {
-                None
-            }
+            Widget::None
+            | Widget::Keyed { .. }
+            | Widget::Column { .. }
+            | Widget::Row { .. }
+            | Widget::ScrollView { .. } => None,
         }
     }
 }
@@ -805,6 +822,26 @@ pub struct Column<Msg> {
 /// `width: Length::Fill` and `height: Auto`; free space is distributed by
 /// [`flex_grow`](Row::flex_grow). Sizes are 96-dpi logical pixels.
 pub struct Row<Msg> {
+    children: Vec<Widget<Msg>>,
+    layout: LayoutStyle,
+}
+
+/// Vertically scrollable viewport.
+///
+/// Children keep their intrinsic height and are clipped to the viewport; a
+/// vertical scrollbar appears when they overflow. Wheel and scrollbar input
+/// move the content without round-tripping through the model. Give it an
+/// explicit height (or `flex_grow`) so there is a viewport to scroll.
+///
+/// ```
+/// # use elm_win32::{Column, Label, ScrollView};
+/// let view: ScrollView<()> = ScrollView::new()
+///     .height(200.0)
+///     .push(Label::<()>::new("first"))
+///     .push(Label::<()>::new("second"));
+/// # let _ = view;
+/// ```
+pub struct ScrollView<Msg> {
     children: Vec<Widget<Msg>>,
     layout: LayoutStyle,
 }
@@ -972,6 +1009,7 @@ macro_rules! leaf_builder {
 
 flex_builder!(Column);
 flex_builder!(Row);
+flex_builder!(ScrollView);
 
 impl<Msg> From<Column<Msg>> for Widget<Msg> {
     fn from(c: Column<Msg>) -> Self {
@@ -987,6 +1025,15 @@ impl<Msg> From<Row<Msg>> for Widget<Msg> {
         Widget::Row {
             children: r.children,
             layout: r.layout,
+        }
+    }
+}
+
+impl<Msg> From<ScrollView<Msg>> for Widget<Msg> {
+    fn from(view: ScrollView<Msg>) -> Self {
+        Widget::ScrollView {
+            children: view.children,
+            layout: view.layout,
         }
     }
 }
