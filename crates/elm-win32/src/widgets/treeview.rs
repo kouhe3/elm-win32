@@ -113,6 +113,20 @@ fn select_index(hwnd: HWND, index: usize) {
     }
 }
 
+/// Clear the tree view selection. `TVM_SELECTITEM` with a null item removes
+/// the caret, which is how a declarative `selected(None)` reaches the native
+/// control instead of leaving the previous item highlighted.
+fn clear_selection(hwnd: HWND) {
+    unsafe {
+        SendMessageW(
+            hwnd,
+            TVM_SELECTITEM,
+            Some(WPARAM(TVGN_CARET as usize)),
+            Some(LPARAM(0)),
+        );
+    }
+}
+
 pub(crate) fn create_treeview_hwnd(
     parent: HWND,
     nodes: &[TreeNode],
@@ -197,9 +211,99 @@ pub(crate) fn update_treeview_hwnd<Msg>(hwnd: HWND, old: &Widget<Msg>, new: &Wid
         }
     }
 
-    if (old_nodes != new_nodes || old_selected != new_selected)
-        && let Some(index) = new_selected
-    {
-        select_index(hwnd, *index);
+    if old_nodes != new_nodes || old_selected != new_selected {
+        match new_selected {
+            Some(index) => select_index(hwnd, *index),
+            None => clear_selection(hwnd),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::widgets::{create_hwnd, update_hwnd};
+    use crate::{TreeNode, TreeView};
+
+    fn from_nodes(nodes: &[TreeNode], selected: Option<usize>) -> Widget<()> {
+        let mut tree = TreeView::new();
+        for node in nodes {
+            tree = tree.push(node.clone());
+        }
+        if let Some(index) = selected {
+            tree = tree.selected(index);
+        }
+        tree.into()
+    }
+
+    fn caret_index(hwnd: HWND) -> Option<usize> {
+        let caret = unsafe {
+            SendMessageW(
+                hwnd,
+                TVM_GETNEXTITEM,
+                Some(WPARAM(TVGN_CARET as usize)),
+                Some(LPARAM(0)),
+            )
+        };
+        if caret.0 == 0 {
+            None
+        } else {
+            selected_index(hwnd, HTREEITEM(caret.0))
+        }
+    }
+
+    #[test]
+    fn treeview_selection_follows_the_model_and_can_be_cleared() {
+        let parent = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                w!(""),
+                WS_POPUP,
+                0,
+                0,
+                100,
+                100,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .expect("create hidden tree view test host");
+
+        let nodes = [
+            TreeNode::new("A")
+                .child(TreeNode::new("B"))
+                .child(TreeNode::new("C")),
+            TreeNode::new("D"),
+        ];
+        let initial = from_nodes(&nodes, Some(1));
+        let hwnd = create_hwnd(parent, &initial);
+        let initial_caret = caret_index(hwnd);
+
+        // Same nodes, no selection: the old caret must be removed.
+        let cleared = from_nodes(&nodes, None);
+        update_hwnd(hwnd, &initial, &cleared);
+        let cleared_caret = caret_index(hwnd);
+
+        let moved = from_nodes(&nodes, Some(3));
+        update_hwnd(hwnd, &cleared, &moved);
+        let moved_caret = caret_index(hwnd);
+
+        // Replacing the nodes (D = 0, A = 1, B = 2) re-applies the new index.
+        let replaced_nodes = [
+            TreeNode::new("D"),
+            TreeNode::new("A").child(TreeNode::new("B")),
+        ];
+        let replaced = from_nodes(&replaced_nodes, Some(2));
+        update_hwnd(hwnd, &moved, &replaced);
+        let replaced_caret = caret_index(hwnd);
+
+        unsafe { DestroyWindow(parent) }.expect("destroy tree view test host and its child");
+        assert_eq!(initial_caret, Some(1), "initial preorder selection");
+        assert_eq!(cleared_caret, None, "selected(None) clears the caret");
+        assert_eq!(moved_caret, Some(3), "selection-only update");
+        assert_eq!(replaced_caret, Some(2), "selection after replacing nodes");
     }
 }

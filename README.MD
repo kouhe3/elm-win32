@@ -102,6 +102,12 @@ cargo run -p gallery --bin new_controls
 cargo run --bin gallery
 ```
 
+运行其余控件总览（RichEdit / ListView / TreeView / ProgressBar / StatusBar / ScrollBar / UpDown / Image）：
+
+```bash
+cargo run -p gallery --bin controls
+```
+
 运行滚动容器示例：
 
 ```bash

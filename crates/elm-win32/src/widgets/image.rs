@@ -27,15 +27,21 @@ fn load_bitmap(path: &str) -> Option<HBITMAP> {
 }
 
 fn set_image(hwnd: HWND, path: &str) {
-    if let Some(bitmap) = load_bitmap(path) {
-        unsafe {
-            SendMessageW(
-                hwnd,
-                STM_SETIMAGE,
-                Some(WPARAM(0)), // IMAGE_BITMAP
-                Some(LPARAM(bitmap.0 as isize)),
-            );
-        }
+    // A clear or failed load must clear the control too; keeping the previous
+    // bitmap would let the native state drift from the declarative path.
+    let bitmap = if path.is_empty() {
+        None
+    } else {
+        load_bitmap(path)
+    };
+    let bitmap = bitmap.map_or(0, |bitmap| bitmap.0 as isize);
+    unsafe {
+        SendMessageW(
+            hwnd,
+            STM_SETIMAGE,
+            Some(WPARAM(0)), // IMAGE_BITMAP
+            Some(LPARAM(bitmap)),
+        );
     }
 }
 
@@ -53,5 +59,80 @@ pub(crate) fn update_image_hwnd<Msg>(hwnd: HWND, old: &Widget<Msg>, new: &Widget
     };
     if old_path != new_path {
         set_image(hwnd, new_path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Image;
+    use crate::widgets::{create_hwnd, update_hwnd};
+    use std::path::PathBuf;
+
+    const STM_GETIMAGE: u32 = 0x0173;
+
+    /// Write a 2x2 24-bit BMP, the only format `LoadImage` accepts here.
+    fn sample_bmp() -> PathBuf {
+        let path = std::env::temp_dir().join(format!("elm-win32-image-{}.bmp", std::process::id()));
+        let row_bytes = 8u32;
+        let pixel_bytes = row_bytes * 2;
+        let file_size = 14 + 40 + pixel_bytes;
+        let mut data = Vec::with_capacity(file_size as usize);
+        data.extend_from_slice(b"BM");
+        data.extend_from_slice(&file_size.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&54u32.to_le_bytes());
+        data.extend_from_slice(&40u32.to_le_bytes());
+        data.extend_from_slice(&2i32.to_le_bytes());
+        data.extend_from_slice(&2i32.to_le_bytes());
+        data.extend_from_slice(&1u16.to_le_bytes());
+        data.extend_from_slice(&24u16.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&pixel_bytes.to_le_bytes());
+        data.extend_from_slice(&2835u32.to_le_bytes());
+        data.extend_from_slice(&2835u32.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        // Two rows of white pixels, each padded to the 4-byte row boundary.
+        for _ in 0..2 {
+            data.extend_from_slice(&[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0]);
+        }
+        std::fs::write(&path, data).expect("write sample bitmap");
+        path
+    }
+
+    #[test]
+    fn image_clears_the_previous_bitmap_when_the_path_is_cleared() {
+        let path = sample_bmp();
+        let parent = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                w!(""),
+                WS_POPUP,
+                0,
+                0,
+                100,
+                100,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .expect("create hidden image test host");
+
+        let shown: Widget<()> = Image::from_file(path.to_string_lossy()).into();
+        let hidden: Widget<()> = Image::from_file("").into();
+        let hwnd = create_hwnd(parent, &shown);
+        let loaded = unsafe { SendMessageW(hwnd, STM_GETIMAGE, None, None) }.0;
+
+        update_hwnd(hwnd, &shown, &hidden);
+        let cleared = unsafe { SendMessageW(hwnd, STM_GETIMAGE, None, None) }.0;
+
+        unsafe { DestroyWindow(parent) }.expect("destroy image test host and its child");
+        let _ = std::fs::remove_file(&path);
+        assert_ne!(loaded, 0, "bitmap loaded from the file");
+        assert_eq!(cleared, 0, "empty path clears the bitmap");
     }
 }

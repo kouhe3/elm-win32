@@ -196,3 +196,70 @@ pub(crate) fn update_listview_hwnd<Msg>(hwnd: HWND, old: &Widget<Msg>, new: &Wid
         set_selection(hwnd, *new_selected);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ListView;
+    use crate::widgets::{create_hwnd, update_hwnd};
+
+    fn selected_row(hwnd: HWND) -> isize {
+        unsafe {
+            SendMessageW(
+                hwnd,
+                LVM_GETNEXTITEM,
+                Some(WPARAM(usize::MAX)),
+                Some(LPARAM(LVNI_SELECTED as isize)),
+            )
+            .0
+        }
+    }
+
+    #[test]
+    fn listview_selection_follows_the_model_across_row_replacement() {
+        let parent = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                w!("STATIC"),
+                w!(""),
+                WS_POPUP,
+                0,
+                0,
+                100,
+                100,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .expect("create hidden list view test host");
+
+        let columns = [("Name", 80.0)];
+        let initial: Widget<()> = ListView::new(&columns)
+            .rows(&[&["A"], &["B"]])
+            .selected(1)
+            .into();
+        let hwnd = create_hwnd(parent, &initial);
+        let initial_row = selected_row(hwnd);
+
+        let rows: [&[&str]; 3] = [&["X"], &["Y"], &["Z"]];
+        let replaced: Widget<()> = ListView::new(&columns).rows(&rows).selected(2).into();
+        update_hwnd(hwnd, &initial, &replaced);
+        let replaced_row = selected_row(hwnd);
+
+        let moved: Widget<()> = ListView::new(&columns).rows(&rows).selected(0).into();
+        update_hwnd(hwnd, &replaced, &moved);
+        let moved_row = selected_row(hwnd);
+
+        let cleared: Widget<()> = ListView::new(&columns).rows(&rows).into();
+        update_hwnd(hwnd, &moved, &cleared);
+        let cleared_row = selected_row(hwnd);
+
+        unsafe { DestroyWindow(parent) }.expect("destroy list view test host and its child");
+        assert_eq!(initial_row, 1, "initial row selection");
+        assert_eq!(replaced_row, 2, "selection after replacing rows");
+        assert_eq!(moved_row, 0, "selection-only update");
+        assert_eq!(cleared_row, -1, "no native selection");
+    }
+}
