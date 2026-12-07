@@ -50,15 +50,15 @@
 //! [The Elm Architecture]: https://guide.elm-lang.org/architecture/
 //! [taffy]: https://github.com/DioxusLabs/taffy
 
-pub mod layout;
-pub mod menu;
-pub mod program;
-pub mod reconciler;
-pub mod runtime;
-pub mod style;
-pub mod widget;
-pub mod widgets;
-pub mod wndproc;
+mod layout;
+mod menu;
+mod program;
+mod reconciler;
+mod runtime;
+mod style;
+mod widget;
+mod widgets;
+mod wndproc;
 
 pub use layout::{Align, Edges, LayoutEngine, LayoutStyle, Length};
 pub use menu::{Menu, MenuItem};
