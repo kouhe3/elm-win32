@@ -176,11 +176,8 @@ impl<Msg: Clone + 'static> Runtime<Msg> {
     /// Move every message a worker thread has delivered into the queue the
     /// message loop drains.
     pub(crate) fn drain_perform_msgs(&mut self) {
-        loop {
-            match self.perform_rx.try_recv() {
-                Ok(msg) => self.pending_msgs.push(msg),
-                Err(_) => break,
-            }
+        while let Ok(msg) = self.perform_rx.try_recv() {
+            self.pending_msgs.push(msg);
         }
     }
 
